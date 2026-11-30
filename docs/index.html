@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mémoire à court terme · Projet HSS</title>
   <link rel="stylesheet" href="./style.css?v=5.3">
-  <script type="module" src="./experiment.js?v=5.3"></script>
+  <script type="module" src="./experiment.js?v=5.4"></script>
 </head>
 <body>
   <main>
@@ -27,7 +27,15 @@
 
       <p class="test-length"><strong>10 minutes maximum après le démarrage.</strong> Il y a 2 essais d’entraînement et 36 essais de test. Gardez cette page ouverte et répondez le plus vite possible tout en évitant les erreurs.</p>
       <p id="pilot-note" hidden>Passation pilote.</p>
-      <p id="collection-note" hidden>Votre nom et votre adresse e-mail servent à repérer les participations multiples. Ils sont conservés séparément des réponses. À la fin, vos résultats sont envoyés automatiquement et vous pouvez télécharger une copie du CSV.</p>
+      <p id="study-note" hidden>Pour participer à la comparaison principale, choisissez les chiffres.</p>
+      <div id="collection-note" hidden>
+        <p>Votre participation à ce projet de cours HSS est volontaire. Les réponses sont envoyées automatiquement à la fin du test. Vous pouvez aussi télécharger une copie du CSV.</p>
+        <details>
+          <summary>Utilisation de vos données et retrait</summary>
+          <p>Rafael Varanda Bernardo est le responsable de la collecte. Il est le seul membre du projet ayant accès aux données individuelles. Votre nom et votre adresse e-mail servent à repérer les participations multiples et sont conservés séparément de vos réponses.</p>
+          <p>Les données individuelles seront effacées au plus tard 30 jours après la remise du rapport. Avant leur effacement, vous pouvez demander l’accès ou le retrait de vos données en lui répondant dans la conversation privée où vous avez reçu l’invitation. Seuls des résultats agrégés seront publiés.</p>
+        </details>
+      </div>
       <p class="choice-label">Choisissez un seul test.</p>
       <form id="test-form" aria-label="Choisir un test">
         <fieldset id="participant-fields" hidden disabled>

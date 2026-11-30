@@ -27,6 +27,7 @@ do {
                 nome = Format-SpreadsheetText $result.name
                 email = Format-SpreadsheetText $result.email
                 email_repetido = if ($result.repeated_email) { 'sim' } else { 'não' }
+                recebido_em_utc = ([datetimeoffset]$result.received_at).UtcDateTime.ToString('o')
             })
         }
         $folder = if ($result.file_name.StartsWith('sternberg-pilot-')) { 'piloto' } else { 'coleta' }
@@ -49,13 +50,18 @@ do {
     $after = $page.next
 } while ($after)
 
-if ($participants.Count) {
-    $identityFolder = Join-Path $dataRoot 'identificacao'
+$identityFolder = Join-Path $dataRoot 'identificacao'
+if ($participants.Count -or (Test-Path -LiteralPath $identityFolder)) {
     New-Item -ItemType Directory -Path $identityFolder -Force | Out-Null
     $register = Join-Path $identityFolder 'participantes.tsv'
     $temporary = Join-Path $identityFolder ([guid]::NewGuid().ToString() + '.tmp')
     try {
-        $participants | Export-Csv -LiteralPath $temporary -Delimiter "`t" -Encoding utf8BOM -NoTypeInformation
+        if ($participants.Count) {
+            $participants | Export-Csv -LiteralPath $temporary -Delimiter "`t" -Encoding utf8BOM -NoTypeInformation
+        } else {
+            '"session_id"' + "`t" + '"nome"' + "`t" + '"email"' + "`t" + '"email_repetido"' + "`t" + '"recebido_em_utc"' |
+                Set-Content -LiteralPath $temporary -Encoding utf8BOM
+        }
         [IO.File]::Move($temporary, $register, $true)
     } finally {
         if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }

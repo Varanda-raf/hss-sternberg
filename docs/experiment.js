@@ -47,6 +47,7 @@ let session = null;
 let focusLost = false;
 
 document.querySelector("#pilot-note").hidden = sessionType !== "pilot";
+document.querySelector("#study-note").hidden = !automaticCollection || sessionType !== "study";
 document.querySelector("#collection-note").hidden = !automaticCollection;
 participantFields.hidden = participantFields.disabled = !automaticCollection;
 if (automaticCollection) downloadInstructions.textContent = "Vous pouvez télécharger une copie du CSV.";

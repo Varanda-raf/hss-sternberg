@@ -3,13 +3,18 @@
 ## Mesures et comparaisons
 
 1. Pour chaque participant, type de symbole et taille de série, calculer le taux de décisions correctes et le temps de décision médian sur les essais corrects et valides. Présenter les résultats des six longueurs.
-2. Pour les chiffres, conserver la comparaison principale **6 − 2**. Calculer la différence de médianes par participant, puis sa moyenne et son intervalle de confiance à 95 %.
+2. Pour les chiffres, la comparaison principale est **6 − 2**. Calculer la différence de médianes par participant, puis sa moyenne et son intervalle de confiance à 95 %. Recruter au moins dix personnes distinctes dont la session chiffres permet de calculer les deux médianes.
 3. Calculer le même contraste pour les symboles abstraits et comparer les deux groupes de façon descriptive si chacun choisit son test. Le choix du test, la similarité visuelle et la facilité à nommer les éléments peuvent influer sur la comparaison.
-4. Pour la comparaison présentiel-distance, comparer le contraste **6 − 2** des chiffres entre les groupes et montrer les observations individuelles. Les résultats portent sur les conditions observées, qui peuvent différer par le matériel, l'environnement et le recrutement.
+4. Pour la comparaison exploratoire présentiel-distance, comparer le contraste **6 − 2** des chiffres entre les groupes et montrer les observations individuelles si les deux modalités sont représentées. Les résultats portent sur les conditions observées, qui peuvent différer par le matériel, l'environnement et le recrutement.
 
 Pour rapprocher le résultat de celui de Sternberg, tracer aussi le temps de réaction en fonction des six longueurs et estimer la pente en millisecondes par élément, en commençant par les chiffres. Les 37,9 ms par chiffre de l'expérience 1 fournissent un repère historique. Le matériel, les étapes de l'essai et le nombre d’essais diffèrent entre les deux protocoles. [Sternberg, 1966, fig. 1](https://doi.org/10.1126/science.153.3736.652)
 
-L'unité d'analyse est le participant. Pour l’analyse principale, retenir les sessions `study` et les essais `test`. Définir après le pilote, avant la collecte, les critères d'exclusion pour les sessions incomplètes, les réponses trop précoces et les pertes de focus. Compter les omissions et rapporter les exclusions par modalité.
+## Règles d’inclusion arrêtées le 30 novembre 2026
+
+1. Retenir les sessions `study` du protocole 5 avec le statut `complete` et 36 essais `test`. Les deux essais d’entraînement vérifient les consignes. L’unité d’analyse est la personne.
+2. Écarter les essais avec perte de focus et les réponses enregistrées en moins de **150 ms**. Le seuil de 150 ms est un choix méthodologique du projet. Compter les omissions parmi les erreurs pour l’exactitude des essais restants. Pour les médianes, utiliser les réponses correctes dont le temps est compris entre 150 et 4 000 ms.
+3. Pour le contraste **6 − 2**, exiger au moins **trois réponses correctes et valides** à chacune de ces deux longueurs. Rapporter le nombre de personnes et d’essais exclus, par motif et par modalité.
+4. Quand un e-mail normalisé correspond à plusieurs sessions admissibles, conserver la première session `study` selon `recebido_em_utc` dans le registre privé. En cas d’égalité, utiliser `session_id` dans l’ordre lexicographique. Une participation pilote laisse la personne admissible à l’étude principale. En cas de retour manuel, rapprocher le `session_id` du participant dans le registre privé avant de compter la session.
 
 ## CSV des sessions
 

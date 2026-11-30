@@ -2,7 +2,7 @@
 
 ## Question et hypothèses
 
-Le temps de décision augmente-t-il avec le nombre d'éléments à mémoriser ? Nous prévoyons un temps de réponse plus long pour les séries de six chiffres que pour celles de deux chiffres. Nous examinerons aussi si cette augmentation diffère entre les tests de chiffres et de symboles abstraits, ainsi qu'entre les passations en présentiel et à distance.
+Le temps de décision augmente-t-il avec le nombre d'éléments à mémoriser ? Nous prévoyons un temps de réponse plus long pour les séries de six chiffres que pour celles de deux chiffres. La comparaison entre types de symboles et la comparaison entre présentiel et distance sont exploratoires.
 
 ## Déroulement d'un essai
 
@@ -29,10 +29,10 @@ L’entraînement web comprend 2 essais, avec une cible présente pour une séri
 - **Durée.** Si tous les délais de réponse sont utilisés, les durées programmées totalisent 7 minutes et 0,3 seconde, auxquelles s’ajoute le temps de rendu du navigateur. Au bout de 10 minutes après le démarrage, le test s’arrête et conserve les essais déjà terminés pour l’export.
 - **Modalité.** Le site public enregistre une session à distance et la version lancée sur la machine de l'expérimentateur via localhost enregistre une session en présentiel. L'appareil et la modalité peuvent varier ensemble.
 - **Mêmes conditions logicielles.** Les mêmes boutons et instructions sont disponibles sur téléphone et ordinateur. Le CSV consigne le mode de réponse, le navigateur, la taille de la fenêtre et les pertes de focus. Pour comparer les modalités, privilégier les contrastes de temps mesurés avec un type d'appareil et de réponse comparable.
-- **Effectif.** Le minimum du cours est de dix participants au total. Pour comparer les modalités, viser dix sessions valides par modalité si le recrutement le permet et suivre la répartition entre les deux tests. Une comparaison entre les tests reste exploratoire puisque les participants choisissent eux-mêmes leur test.
+- **Effectif.** Le minimum du cours est de dix participants au total. Pour la comparaison principale, viser au moins dix participants distincts avec une session chiffres valide et suivre la répartition des autres sessions par type de symbole et modalité.
 
 ## Pilote
 
-Essayer les deux tests dans les deux modalités avec le paramètre `?pilot=1`. Vérifier que les glyphes sont distincts et demander aux personnes du pilote si certains leur rappellent un symbole connu. Vérifier aussi la compréhension des consignes, les boutons sur téléphone, le téléchargement du fichier et l'exactitude des réponses pour les séries de six éléments. Mesurer la durée et tester la remise des fichiers à distance. Figer ensuite les stimuli, les temps, le nombre d'essais et les critères de validité avant la collecte principale.
+Une première session pilote à distance avec des chiffres a confirmé le fonctionnement du test et de l’enregistrement. Pour étudier les glyphes ou le contraste présentiel-distance, vérifier au préalable la distinction des glyphes et le fonctionnement dans les conditions concernées, avec le lien pilote. Le [plan d’analyse](analyse/plan.md) fixe les critères de validité de l’étude principale.
 
-Pour les essais à distance avec enregistrement automatique, envoyer le lien d’invitation de collecte par message privé. À la fin, l’écran confirme la réception et propose de télécharger une copie du CSV. Les liens publics du [README](README.md) permettent aussi une passation avec export manuel.
+Pour la collecte principale avec enregistrement automatique, envoyer le lien d’invitation `study` par message privé. À la fin, l’écran confirme la réception et propose de télécharger une copie du CSV. Le lien pilote a sa propre clé d’envoi. Les liens publics du [README](README.md) permettent une passation avec export manuel.
