@@ -43,7 +43,11 @@ Joindre le lien d’invitation `study` à ce message.
 
 Répondre aux demandes de retrait reçues dans la conversation privée d’invitation. Après vérification du participant, la commande `./collecte/effacer-session.ps1 -SessionId <identifiant>` efface une session du collecteur et les copies rapatriées dans le projet. Le responsable efface les fichiers individuels et les identifiants au plus tard 30 jours après la remise du rapport. À la clôture, vérifier aussi les copies de travail.
 
-Le rapport indique l’objectif, la méthode, les effectifs, les exclusions et les résultats agrégés. Après la collecte, publier le rapport en Markdown dans le dépôt et sa version lisible sur GitHub Pages.
+Le [notebook Jupyter](analyse/rapport.ipynb) et le [rapport GitHub Pages](https://varanda-raf.github.io/hss-sternberg/rapport.html) présentent l’objectif, la méthode, les effectifs, les exclusions et les résultats agrégés de la collecte de chiffres.
+
+Pour mettre à jour l’analyse sur le poste du responsable, installer les dépendances avec `python -m pip install -r analyse/requirements.txt` (Python 3.11 ou ultérieur), puis lancer `./analyse/atualizar.ps1` dans PowerShell 7. Le tableau de bord et le résumé agrégé sont générés dans `data/analise/`. Le fichier local `data/.analysis-local.json` peut contenir l’identifiant `pilot_session` pour la comparaison de sensibilité.
+
+Le notebook utilise le résumé local le plus récent lorsque ses cellules sont exécutées depuis le dépôt ou le dossier `analyse/`. Il inclut aussi le résumé de la version publiée, utilisable sur un autre poste avec Jupyter et Matplotlib. Pour préparer une publication, lancer `python analyse/exporter_rapport.py`, relire le notebook et la page, puis publier les deux fichiers générés par Git. Vérifier ce qu’un lecteur pourrait déduire en comparant deux versions publiques successives.
 
 ## Organisation
 

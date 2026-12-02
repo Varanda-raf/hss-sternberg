@@ -16,6 +16,20 @@ Pour rapprocher le résultat de celui de Sternberg, tracer aussi le temps de ré
 3. Pour le contraste **6 − 2**, exiger au moins **trois réponses correctes et valides** à chacune de ces deux longueurs. Rapporter le nombre de personnes et d’essais exclus, par motif et par modalité.
 4. Quand un e-mail normalisé correspond à plusieurs sessions admissibles, conserver la première session `study` selon `recebido_em_utc` dans le registre privé. En cas d’égalité, utiliser `session_id` dans l’ordre lexicographique. Une participation pilote laisse la personne admissible à l’étude principale. En cas de retour manuel, rapprocher le `session_id` du participant dans le registre privé avant de compter la session.
 
+## Analyse de sensibilité ajoutée le 1er décembre 2026
+
+Calculer en parallèle le contraste chiffres **6 − 2** en ajoutant la session pilote désignée, si elle respecte les mêmes critères techniques et correspond à une personne distincte des participants retenus dans les données `study`. Conserver son étiquette `pilot` dans le CSV original. Présenter l’effectif et le résultat des deux analyses. L’objectif de dix personnes s’applique à l’analyse principale.
+
+Le rapport privé est généré par [analyser.py](analyser.py). Pour chaque longueur, il affiche la moyenne des médianes de temps individuelles et la moyenne des taux d’exactitude individuels. L’intervalle à 95 % du contraste est calculé par la distribution t de Student sur les différences individuelles.
+
+## Comparaison exploratoire avec Sternberg ajoutée le 2 décembre 2026
+
+Pour les sessions chiffres retenues dans la collecte principale, calculer par personne et par longueur la moyenne des temps de réponse corrects pour chaque condition de présence de la cible. La condition combinée moyenne à poids égaux les conditions cible présente et cible absente. Exiger au moins un temps valide par cellule pour que les ajustements soient comparables sur les mêmes personnes et les mêmes longueurs. Ajuster des droites par moindres carrés sur les longueurs 1 à 6, puis répéter sur 2 à 6 comme dans la comparaison historique qui écarte les listes d’un seul élément. [Sternberg, 1966, figure 1 et note 6](https://doi.org/10.1126/science.153.3736.652)
+
+Rapporter les pentes et les intercepts moyens, ainsi que l’intervalle de confiance à 95 % de la pente moyenne et de la différence appariée de pentes (cible absente moins cible présente). Comme vérifications de sensibilité, utiliser les médianes à la place des moyennes par cellule et recalculer la pente en retirant successivement chaque personne.
+
+Le fichier privé `data/analise/tempos-de-reacao.csv` conserve les essais de test des sessions sélectionnées, le temps brut, le temps retenu et le statut du nettoyage. La colonne `session_type` distingue le pilote de la collecte principale.
+
 ## CSV des sessions
 
 Une ligne correspond à un essai. Les valeurs de `mode` sont `presentiel` et `distance`. Chaque CSV contient un seul type de stimulus.
