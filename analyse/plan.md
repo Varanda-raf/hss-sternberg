@@ -20,6 +20,8 @@ Pour rapprocher le résultat de celui de Sternberg, tracer aussi le temps de ré
 
 Calculer en parallèle le contraste chiffres **6 − 2** en ajoutant la session pilote désignée, si elle respecte les mêmes critères techniques et correspond à une personne distincte des participants retenus dans les données `study`. Conserver son étiquette `pilot` dans le CSV original. Présenter l’effectif et le résultat des deux analyses. L’objectif de dix personnes s’applique à l’analyse principale.
 
+Le 7 décembre 2026, une session pilote sur les chiffres a été intégrée à l’analyse principale après accord de la participante et application des mêmes critères d’admissibilité. Cette décision a été prise après le début de la collecte. Le fichier privé `data/.analysis-local.json` désigne cette session avec la clé `promoted_pilot_session`. Si une session `study` admissible existe pour la même personne, elle est utilisée. Le tableau de bord compare l’analyse principale au résultat obtenu sur les seules sessions de la collecte régulière.
+
 Le rapport privé est généré par [analyser.py](analyser.py). Pour chaque longueur, il affiche la moyenne des médianes de temps individuelles et la moyenne des taux d’exactitude individuels. L’intervalle à 95 % du contraste est calculé par la distribution t de Student sur les différences individuelles.
 
 ## Comparaison exploratoire avec Sternberg ajoutée le 2 décembre 2026
@@ -28,7 +30,7 @@ Pour les sessions chiffres retenues dans la collecte principale, calculer par pe
 
 Rapporter les pentes et les intercepts moyens, ainsi que l’intervalle de confiance à 95 % de la pente moyenne et de la différence appariée de pentes (cible absente moins cible présente). Comme vérifications de sensibilité, utiliser les médianes à la place des moyennes par cellule et recalculer la pente en retirant successivement chaque personne.
 
-Le fichier privé `data/analise/tempos-de-reacao.csv` conserve les essais de test des sessions sélectionnées, le temps brut, le temps retenu et le statut du nettoyage. La colonne `session_type` distingue le pilote de la collecte principale.
+Le fichier privé `data/analise/tempos-de-reacao.csv` conserve les essais de test des sessions sélectionnées, le temps brut, le temps retenu et le statut du nettoyage. La colonne `session_type` indique l’origine de la session. La colonne `analysis_group` indique si la session est retenue pour le groupe principal (`main`) ou uniquement pour l’analyse de sensibilité (`sensitivity`).
 
 ## CSV des sessions
 

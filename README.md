@@ -27,8 +27,8 @@ Ouvrir ensuite [la page locale](http://127.0.0.1:8000/) pour une session en pré
 2. Envoyer le lien d’invitation `study` par message privé. Pour obtenir ce lien sur le poste du responsable, exécuter les commandes suivantes à la racine du dépôt dans PowerShell 7.
 
 ```powershell
-$collector = Get-Content -Raw -LiteralPath 'data/.collector-local.json' | ConvertFrom-Json
-"https://varanda-raf.github.io/hss-sternberg/?study=1#collecte=$($collector.study)"
+$collecteur = Get-Content -Raw -LiteralPath 'data/.collector-local.json' | ConvertFrom-Json
+"https://varanda-raf.github.io/hss-sternberg/?study=1#collecte=$($collecteur.study)"
 ```
 
 3. Suivre le nombre de sessions chiffres admissibles avec les règles du [plan d’analyse](analyse/plan.md). Conserver les CSV dans `data/`, ignoré par Git. Si un paramètre expérimental change, incrémenter `protocol_version`.
@@ -45,7 +45,9 @@ Répondre aux demandes de retrait reçues dans la conversation privée d’invit
 
 Le [notebook Jupyter](analyse/rapport.ipynb) et le [rapport GitHub Pages](https://varanda-raf.github.io/hss-sternberg/rapport.html) présentent l’objectif, la méthode, les effectifs, les exclusions et les résultats agrégés de la collecte de chiffres.
 
-Pour mettre à jour l’analyse sur le poste du responsable, installer les dépendances avec `python -m pip install -r analyse/requirements.txt` (Python 3.11 ou ultérieur), puis lancer `./analyse/atualizar.ps1` dans PowerShell 7. Le tableau de bord et le résumé agrégé sont générés dans `data/analise/`. Le fichier local `data/.analysis-local.json` peut contenir l’identifiant `pilot_session` pour la comparaison de sensibilité.
+Pour mettre à jour l’analyse sur le poste du responsable, installer les dépendances avec `python -m pip install -r analyse/requirements.txt` (Python 3.11 ou ultérieur), puis lancer `./analyse/atualizar.ps1` dans PowerShell 7. Le tableau de bord en français et le résumé agrégé sont générés dans `data/analise/`. Le [plan d’analyse](analyse/plan.md) décrit le traitement de la session pilote.
+
+Les scripts et leurs messages sont en français. Les chemins des données locales, les colonnes CSV et les clés du collecteur conservent leurs noms pour la compatibilité avec les données et les invitations existantes.
 
 Le notebook utilise le résumé local le plus récent lorsque ses cellules sont exécutées depuis le dépôt ou le dossier `analyse/`. Il inclut aussi le résumé de la version publiée, utilisable sur un autre poste avec Jupyter et Matplotlib. Pour préparer une publication, lancer `python analyse/exporter_rapport.py`, relire le notebook et la page, puis publier les deux fichiers générés par Git. Vérifier ce qu’un lecteur pourrait déduire en comparant deux versions publiques successives.
 

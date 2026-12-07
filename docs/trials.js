@@ -1,4 +1,4 @@
-export const SYMBOL_PATHS = {
+export const TRACES_SYMBOLES = {
   s01: "M5 18L10 8L23 8L27 15 M14 8V15L21 22L28 22 M21 22V27",
   s02: "M5 9H13L20 19L28 19 M13 9V21L7 27 M20 19L22 26",
   s03: "M4 20H12L21 7L28 7 M12 20L19 27H26 M21 7V15",
@@ -13,45 +13,48 @@ export const SYMBOL_PATHS = {
 
 export const STIMULI = {
   digits: [..."0123456789"],
-  symbols: Object.keys(SYMBOL_PATHS),
+  symbols: Object.keys(TRACES_SYMBOLES),
 };
 
-const SET_SIZES = [1, 2, 3, 4, 5, 6];
-const TEST_BLOCKS = 3;
+const LONGUEURS_SERIES = [1, 2, 3, 4, 5, 6];
+const NOMBRE_BLOCS_TEST = 3;
 
-export function shuffled(values) {
-  const items = [...values];
-  for (let index = items.length - 1; index > 0; index -= 1) {
-    const other = Math.floor(Math.random() * (index + 1));
-    [items[index], items[other]] = [items[other], items[index]];
+export function melanger(valeurs) {
+  const elements = [...valeurs];
+  for (let indice = elements.length - 1; indice > 0; indice -= 1) {
+    const autreIndice = Math.floor(Math.random() * (indice + 1));
+    [elements[indice], elements[autreIndice]] = [elements[autreIndice], elements[indice]];
   }
-  return items;
+  return elements;
 }
 
-function makeTrial(type, size, targetPosition) {
-  const deck = shuffled(STIMULI[type]);
-  const targetPresent = targetPosition !== null;
+function construireEssai(type, longueur, positionCible) {
+  const elementsMelanges = melanger(STIMULI[type]);
+  const ciblePresente = positionCible !== null;
   return {
-    sequence: deck.slice(0, size),
-    probe: deck[targetPresent ? targetPosition : size],
-    targetPresent,
+    sequence: elementsMelanges.slice(0, longueur),
+    probe: elementsMelanges[ciblePresente ? positionCible : longueur],
+    targetPresent: ciblePresente,
   };
 }
 
-export function makeBlocks(type) {
-  const positions = SET_SIZES.map(size => shuffled(Array.from({ length: size }, (_, index) => index)));
-  const practice = {
+export function construireBlocs(type) {
+  const positions = LONGUEURS_SERIES.map(longueur => melanger(Array.from({ length: longueur }, (_, indice) => indice)));
+  const entrainement = {
     phase: "practice",
     number: 0,
-    trials: shuffled([makeTrial(type, 2, Math.floor(Math.random() * 2)), makeTrial(type, 4, null)]),
+    trials: melanger([construireEssai(type, 2, Math.floor(Math.random() * 2)), construireEssai(type, 4, null)]),
   };
-  const testBlocks = Array.from({ length: TEST_BLOCKS }, (_, blockIndex) => {
-    const trials = [];
-    for (const [sizeIndex, size] of SET_SIZES.entries()) {
-      const targetPosition = positions[sizeIndex][blockIndex % size];
-      trials.push(makeTrial(type, size, targetPosition), makeTrial(type, size, null));
+  const blocsTest = Array.from({ length: NOMBRE_BLOCS_TEST }, (_, indiceBloc) => {
+    const essais = [];
+    for (const [indiceLongueur, longueur] of LONGUEURS_SERIES.entries()) {
+      const positionCible = positions[indiceLongueur][indiceBloc % longueur];
+      essais.push(construireEssai(type, longueur, positionCible), construireEssai(type, longueur, null));
     }
-    return { phase: "test", number: blockIndex + 1, trials: shuffled(trials) };
+    return { phase: "test", number: indiceBloc + 1, trials: melanger(essais) };
   });
-  return [practice, ...testBlocks];
+  return [entrainement, ...blocsTest];
 }
+
+// Les anciens noms d’export restent utilisables par les versions précédentes.
+export { construireBlocs as makeBlocks, melanger as shuffled, TRACES_SYMBOLES as SYMBOL_PATHS };

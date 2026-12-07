@@ -1,15 +1,15 @@
-import { makeBlocks, SYMBOL_PATHS } from "./trials.js?v=5";
+import { construireBlocs, TRACES_SYMBOLES } from "./trials.js?v=5.5";
 
-const TIMING = { fixation: 500, item: 1200, delay: 2000, warning: 250, limit: 4000 };
-const PRACTICE_FEEDBACK = 1200;
-const PRACTICE_TRANSITION = 3000;
-const SESSION_LIMIT = 10 * 60 * 1000;
-const PROTOCOL_VERSION = 5;
-const COLLECTOR_URL = "https://collecte-sternberg-hss.notablesloth16.chatgpt.site/api/results";
-const LABELS = { digits: "Symboles familiers (chiffres)", symbols: "Symboles abstraits" };
+const DUREES = { fixation: 500, element: 1200, attente: 2000, signalAvertissement: 250, limite: 4000 };
+const DUREE_RETOUR_ENTRAINEMENT = 1200;
+const DUREE_TRANSITION_ENTRAINEMENT = 3000;
+const LIMITE_SESSION = 10 * 60 * 1000;
+const VERSION_PROTOCOLE = 5;
+const ADRESSE_COLLECTEUR = "https://collecte-sternberg-hss.notablesloth16.chatgpt.site/api/results";
+const LIBELLES = { digits: "Symboles familiers (chiffres)", symbols: "Symboles abstraits" };
 const SVG = "http://www.w3.org/2000/svg";
-const CSV_SEPARATOR = ";";
-const COLUMNS = [
+const SEPARATEUR_CSV = ";";
+const COLONNES = [
   "trial", "trial_phase", "set_size", "sequence", "probe", "target_present",
   "response", "correct", "rt_ms", "focus_lost", "response_input", "block",
   "stimulus_type", "session_id", "session_type", "protocol_version", "mode",
@@ -17,324 +17,324 @@ const COLUMNS = [
 ];
 
 const intro = document.querySelector("#intro");
-const testForm = document.querySelector("#test-form");
-const testChoices = [...testForm.querySelectorAll("button")];
-const participantFields = document.querySelector("#participant-fields");
-const participantName = document.querySelector("#participant-name");
-const participantEmail = document.querySelector("#participant-email");
-const task = document.querySelector("#task");
-const trialCounter = document.querySelector("#trial-counter");
-const progress = document.querySelector("#progress");
+const formulaireTest = document.querySelector("#test-form");
+const choixTest = [...formulaireTest.querySelectorAll("button")];
+const champsParticipant = document.querySelector("#participant-fields");
+const nomParticipant = document.querySelector("#participant-name");
+const courrielParticipant = document.querySelector("#participant-email");
+const tache = document.querySelector("#task");
+const compteurEssais = document.querySelector("#trial-counter");
+const progression = document.querySelector("#progress");
 const phase = document.querySelector("#phase");
 const stimulus = document.querySelector("#stimulus");
-const responseButtons = document.querySelector("#response-buttons");
-const choices = [...responseButtons.querySelectorAll("button")];
-const result = document.querySelector("#result");
-const resultTitle = document.querySelector("#result-title");
-const resultSummary = document.querySelector("#result-summary");
-const downloadInstructions = document.querySelector("#download-instructions");
-const download = document.querySelector("#download");
-const restart = document.querySelector("#restart");
-const saveStatus = document.querySelector("#save-status");
-const retrySave = document.querySelector("#retry-save");
+const boutonsReponse = document.querySelector("#response-buttons");
+const choixReponse = [...boutonsReponse.querySelectorAll("button")];
+const resultat = document.querySelector("#result");
+const titreResultat = document.querySelector("#result-title");
+const resumeResultat = document.querySelector("#result-summary");
+const consignesTelechargement = document.querySelector("#download-instructions");
+const telecharger = document.querySelector("#download");
+const recommencer = document.querySelector("#restart");
+const etatEnvoi = document.querySelector("#save-status");
+const reessayerEnvoi = document.querySelector("#retry-save");
 
-const localHosts = ["localhost", "127.0.0.1", "[::1]"];
-const mode = localHosts.includes(window.location.hostname) ? "presentiel" : "distance";
-const sessionType = new URLSearchParams(window.location.search).get("pilot") === "1" ? "pilot" : "study";
-const invite = new URLSearchParams(window.location.hash.slice(1)).get("collecte") ?? "";
-const automaticCollection = /^[A-Za-z0-9_-]{43}$/.test(invite);
+const hotesLocaux = ["localhost", "127.0.0.1", "[::1]"];
+const mode = hotesLocaux.includes(window.location.hostname) ? "presentiel" : "distance";
+const typeSession = new URLSearchParams(window.location.search).get("pilot") === "1" ? "pilot" : "study";
+const cleInvitation = new URLSearchParams(window.location.hash.slice(1)).get("collecte") ?? "";
+const collecteAutomatique = /^[A-Za-z0-9_-]{43}$/.test(cleInvitation);
 let session = null;
-let focusLost = false;
+let perteFocus = false;
 
-document.querySelector("#pilot-note").hidden = sessionType !== "pilot";
-document.querySelector("#study-note").hidden = !automaticCollection || sessionType !== "study";
-document.querySelector("#collection-note").hidden = !automaticCollection;
-participantFields.hidden = participantFields.disabled = !automaticCollection;
-if (automaticCollection) downloadInstructions.textContent = "Vous pouvez télécharger une copie du CSV.";
+document.querySelector("#pilot-note").hidden = typeSession !== "pilot";
+document.querySelector("#study-note").hidden = !collecteAutomatique || typeSession !== "study";
+document.querySelector("#collection-note").hidden = !collecteAutomatique;
+champsParticipant.hidden = champsParticipant.disabled = !collecteAutomatique;
+if (collecteAutomatique) consignesTelechargement.textContent = "Vous pouvez télécharger une copie du CSV.";
 
-function show(label, item) {
-  phase.textContent = label;
-  const drawing = SYMBOL_PATHS[item];
-  if (!drawing) {
+function afficher(libelle, element) {
+  phase.textContent = libelle;
+  const dessin = TRACES_SYMBOLES[element];
+  if (!dessin) {
     stimulus.removeAttribute("aria-label");
-    stimulus.textContent = item;
+    stimulus.textContent = element;
     return;
   }
 
-  stimulus.setAttribute("aria-label", "Symbole abstrait " + Number(item.slice(1)));
+  stimulus.setAttribute("aria-label", "Symbole abstrait " + Number(element.slice(1)));
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 32 32");
   svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG, "path");
-  path.setAttribute("d", drawing);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "2.4");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.append(path);
+  const trace = document.createElementNS(SVG, "path");
+  trace.setAttribute("d", dessin);
+  trace.setAttribute("fill", "none");
+  trace.setAttribute("stroke", "currentColor");
+  trace.setAttribute("stroke-width", "2.4");
+  trace.setAttribute("stroke-linecap", "round");
+  trace.setAttribute("stroke-linejoin", "round");
+  svg.append(trace);
   stimulus.replaceChildren(svg);
 }
 
-function elapsedTime() {
-  return Math.max(performance.now() - session.startedAt, Date.now() - session.startedAtWall);
+function tempsEcoule() {
+  return Math.max(performance.now() - session.debutChronometre, Date.now() - session.debutHorloge);
 }
 
-function checkDeadline() {
-  if (session?.status === "running" && elapsedTime() >= SESSION_LIMIT) session.controller.abort();
+function verifierLimite() {
+  if (session?.statut === "running" && tempsEcoule() >= LIMITE_SESSION) session.controleur.abort();
 }
 
-async function waitFor(schedule, cancel, signal) {
-  checkDeadline();
+async function attendre(programmer, annuler, signal) {
+  verifierLimite();
   signal.throwIfAborted();
-  await new Promise((resolve, reject) => {
-    const handle = schedule(() => {
-      signal.removeEventListener("abort", abort);
-      resolve();
+  await new Promise((resoudre, rejeter) => {
+    const identifiantMinuterie = programmer(() => {
+      signal.removeEventListener("abort", interrompre);
+      resoudre();
     });
-    function abort() {
-      cancel(handle);
-      reject(signal.reason);
+    function interrompre() {
+      annuler(identifiantMinuterie);
+      rejeter(signal.reason);
     }
-    signal.addEventListener("abort", abort, { once: true });
+    signal.addEventListener("abort", interrompre, { once: true });
   });
-  checkDeadline();
+  verifierLimite();
   signal.throwIfAborted();
 }
 
-async function showFor(label, item, duration, signal) {
-  await waitFor(requestAnimationFrame, cancelAnimationFrame, signal);
-  show(label, item);
-  await waitFor(callback => setTimeout(callback, duration), clearTimeout, signal);
+async function afficherPendant(libelle, element, duree, signal) {
+  await attendre(requestAnimationFrame, cancelAnimationFrame, signal);
+  afficher(libelle, element);
+  await attendre(rappel => setTimeout(rappel, duree), clearTimeout, signal);
 }
 
-async function askForResponse(probe, signal) {
-  await waitFor(requestAnimationFrame, cancelAnimationFrame, signal);
-  show("Faisait-il partie de la série ?", probe);
-  const onset = performance.now();
+async function attendreReponse(cible, signal) {
+  await attendre(requestAnimationFrame, cancelAnimationFrame, signal);
+  afficher("Faisait-il partie de la série ?", cible);
+  const debut = performance.now();
 
-  return new Promise((resolve, reject) => {
-    const listeners = new AbortController();
-    const timeout = setTimeout(() => finish("timeout"), TIMING.limit);
-    let pointerType = "";
+  return new Promise((resoudre, rejeter) => {
+    const ecouteurs = new AbortController();
+    const minuterieReponse = setTimeout(() => terminer("timeout"), DUREES.limite);
+    let typePointeur = "";
 
-    function cleanUp() {
-      clearTimeout(timeout);
-      signal.removeEventListener("abort", abort);
-      listeners.abort();
-      choices.forEach(button => { button.disabled = true; });
+    function nettoyer() {
+      clearTimeout(minuterieReponse);
+      signal.removeEventListener("abort", interrompre);
+      ecouteurs.abort();
+      choixReponse.forEach(bouton => { bouton.disabled = true; });
     }
 
-    function abort() {
-      cleanUp();
-      reject(signal.reason);
+    function interrompre() {
+      nettoyer();
+      rejeter(signal.reason);
     }
 
-    function finish(response, rtMs = "", input = "") {
-      checkDeadline();
+    function terminer(reponse, tempsMs = "", entree = "") {
+      verifierLimite();
       if (signal.aborted) return;
-      cleanUp();
-      resolve({ response, rtMs, input });
+      nettoyer();
+      resoudre({ reponse, tempsMs, entree });
     }
 
-    signal.addEventListener("abort", abort, { once: true });
-    responseButtons.addEventListener("pointerdown", event => {
-      pointerType = event.pointerType;
-    }, { signal: listeners.signal });
-    responseButtons.addEventListener("click", event => {
-      const button = event.target.closest("button");
-      if (!button || button.disabled) return;
-      const rtMs = performance.now() - onset;
-      if (rtMs >= TIMING.limit) {
-        finish("timeout");
+    signal.addEventListener("abort", interrompre, { once: true });
+    boutonsReponse.addEventListener("pointerdown", evenement => {
+      typePointeur = evenement.pointerType;
+    }, { signal: ecouteurs.signal });
+    boutonsReponse.addEventListener("click", evenement => {
+      const bouton = evenement.target.closest("button");
+      if (!bouton || bouton.disabled) return;
+      const tempsMs = performance.now() - debut;
+      if (tempsMs >= DUREES.limite) {
+        terminer("timeout");
         return;
       }
-      const input = event.detail === 0 ? "keyboard" : event.pointerType || pointerType || "unknown";
-      finish(button.value, Number(rtMs.toFixed(1)), input);
-    }, { signal: listeners.signal });
-    choices.forEach(button => { button.disabled = false; });
+      const entree = evenement.detail === 0 ? "keyboard" : evenement.pointerType || typePointeur || "unknown";
+      terminer(bouton.value, Number(tempsMs.toFixed(1)), entree);
+    }, { signal: ecouteurs.signal });
+    choixReponse.forEach(bouton => { bouton.disabled = false; });
   });
 }
 
-function recordFocusLoss() {
-  if (session && !task.hidden) focusLost = true;
+function marquerPerteFocus() {
+  if (session && !tache.hidden) perteFocus = true;
 }
 
-window.addEventListener("blur", recordFocusLoss);
+window.addEventListener("blur", marquerPerteFocus);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) recordFocusLoss();
-  checkDeadline();
+  if (document.hidden) marquerPerteFocus();
+  verifierLimite();
 });
-window.addEventListener("pageshow", checkDeadline);
+window.addEventListener("pageshow", verifierLimite);
 
-async function runTrial(trial, block, signal) {
-  focusLost = document.hidden || !document.hasFocus();
-  await showFor("Fixez la croix", "+", TIMING.fixation, signal);
-  for (const item of trial.sequence) await showFor("Mémorisez", item, TIMING.item, signal);
-  await showFor("", "", TIMING.delay, signal);
-  await showFor("", "●", TIMING.warning, signal);
-  const { response, rtMs, input } = await askForResponse(trial.probe, signal);
+async function executerEssai(essai, bloc, signal) {
+  perteFocus = document.hidden || !document.hasFocus();
+  await afficherPendant("Fixez la croix", "+", DUREES.fixation, signal);
+  for (const element of essai.sequence) await afficherPendant("Mémorisez", element, DUREES.element, signal);
+  await afficherPendant("", "", DUREES.attente, signal);
+  await afficherPendant("", "●", DUREES.signalAvertissement, signal);
+  const { reponse, tempsMs, entree } = await attendreReponse(essai.probe, signal);
   return {
-    trial_phase: block.phase,
-    block: block.number,
-    trial: session.rows.length + 1,
-    set_size: trial.sequence.length,
-    sequence: trial.sequence.join(" "),
-    probe: trial.probe,
-    target_present: trial.targetPresent,
-    response,
-    correct: response === (trial.targetPresent ? "oui" : "non"),
-    rt_ms: rtMs,
-    response_input: input,
-    focus_lost: focusLost,
+    trial_phase: bloc.phase,
+    block: bloc.number,
+    trial: session.lignes.length + 1,
+    set_size: essai.sequence.length,
+    sequence: essai.sequence.join(" "),
+    probe: essai.probe,
+    target_present: essai.targetPresent,
+    response: reponse,
+    correct: reponse === (essai.targetPresent ? "oui" : "non"),
+    rt_ms: tempsMs,
+    response_input: entree,
+    focus_lost: perteFocus,
     viewport_width: window.innerWidth,
     viewport_height: window.innerHeight,
     browser: navigator.userAgent,
   };
 }
 
-async function runBlocks(blocks, signal) {
-  let completed = 0;
-  for (const block of blocks) {
-    for (const [index, trial] of block.trials.entries()) {
-      const practice = block.phase === "practice";
-      trialCounter.textContent = practice
-        ? `Entraînement ${index + 1} / ${block.trials.length}`
-        : `Test ${completed + 1} / ${progress.max}`;
-      const row = await runTrial(trial, block, signal);
-      session.rows.push(row);
-      if (practice) {
-        let feedback = row.correct ? "Bonne réponse." : "Réponse incorrecte.";
-        if (row.response === "timeout") feedback = "Temps de réponse écoulé.";
-        const answer = row.target_present ? "Il fallait répondre « Oui »." : "Il fallait répondre « Non ».";
-        await showFor(`${feedback} ${answer}`, "", PRACTICE_FEEDBACK, signal);
+async function executerBlocs(blocs, signal) {
+  let termines = 0;
+  for (const bloc of blocs) {
+    for (const [indice, essai] of bloc.trials.entries()) {
+      const entrainement = bloc.phase === "practice";
+      compteurEssais.textContent = entrainement
+        ? `Entraînement ${indice + 1} / ${bloc.trials.length}`
+        : `Test ${termines + 1} / ${progression.max}`;
+      const ligne = await executerEssai(essai, bloc, signal);
+      session.lignes.push(ligne);
+      if (entrainement) {
+        let retour = ligne.correct ? "Bonne réponse." : "Réponse incorrecte.";
+        if (ligne.response === "timeout") retour = "Temps de réponse écoulé.";
+        const bonneReponse = ligne.target_present ? "Il fallait répondre « Oui »." : "Il fallait répondre « Non ».";
+        await afficherPendant(`${retour} ${bonneReponse}`, "", DUREE_RETOUR_ENTRAINEMENT, signal);
       } else {
-        completed += 1;
-        progress.value = completed;
+        termines += 1;
+        progression.value = termines;
       }
     }
-    if (block.phase === "practice") {
-      await showFor("L’entraînement est terminé. Le test va commencer.", "", PRACTICE_TRANSITION, signal);
+    if (bloc.phase === "practice") {
+      await afficherPendant("L’entraînement est terminé. Le test va commencer.", "", DUREE_TRANSITION_ENTRAINEMENT, signal);
     }
   }
 }
 
-function showResult() {
-  const completed = session.rows.filter(row => row.trial_phase === "test").length;
-  resultTitle.textContent = session.status === "complete" ? "Test terminé" : "Limite de 10 minutes atteinte";
-  resultSummary.textContent = `${LABELS[session.type]} · ${completed} / ${progress.max} essais de test effectués.`;
-  download.hidden = downloadInstructions.hidden = session.rows.length === 0;
-  saveStatus.hidden = retrySave.hidden = true;
-  task.hidden = true;
-  result.hidden = false;
-  resultTitle.focus();
-  if (automaticCollection && session.file) saveResult();
+function afficherResultat() {
+  const termines = session.lignes.filter(ligne => ligne.trial_phase === "test").length;
+  titreResultat.textContent = session.statut === "complete" ? "Test terminé" : "Limite de 10 minutes atteinte";
+  resumeResultat.textContent = `${LIBELLES[session.type]} · ${termines} / ${progression.max} essais de test effectués.`;
+  telecharger.hidden = consignesTelechargement.hidden = session.lignes.length === 0;
+  etatEnvoi.hidden = reessayerEnvoi.hidden = true;
+  tache.hidden = true;
+  resultat.hidden = false;
+  titreResultat.focus();
+  if (collecteAutomatique && session.fichier) enregistrerResultat();
 }
 
-testForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (session || !event.submitter) return;
+formulaireTest.addEventListener("submit", async evenement => {
+  evenement.preventDefault();
+  if (session || !evenement.submitter) return;
 
-  const type = event.submitter.value;
-  const blocks = makeBlocks(type);
-  const controller = new AbortController();
+  const type = evenement.submitter.value;
+  const blocs = construireBlocs(type);
+  const controleur = new AbortController();
   session = {
-    id: crypto.randomUUID(), type, rows: [], status: "running", controller,
-    identity: automaticCollection ? { name: participantName.value.trim().replace(/\s+/g, " "), email: participantEmail.value.trim() } : null,
-    startedAt: performance.now(), startedAtWall: Date.now(),
+    id: crypto.randomUUID(), type, lignes: [], statut: "running", controleur,
+    identite: collecteAutomatique ? { name: nomParticipant.value.trim().replace(/\s+/g, " "), email: courrielParticipant.value.trim() } : null,
+    debutChronometre: performance.now(), debutHorloge: Date.now(),
   };
-  const deadlineTimer = setTimeout(() => controller.abort(), SESSION_LIMIT);
+  const minuterieLimite = setTimeout(() => controleur.abort(), LIMITE_SESSION);
   intro.hidden = true;
-  progress.max = blocks.slice(1).reduce((total, block) => total + block.trials.length, 0);
-  progress.value = 0;
-  task.hidden = false;
-  task.focus();
+  progression.max = blocs.slice(1).reduce((total, bloc) => total + bloc.trials.length, 0);
+  progression.value = 0;
+  tache.hidden = false;
+  tache.focus();
 
   try {
-    await runBlocks(blocks, controller.signal);
-    session.status = "complete";
-  } catch (error) {
-    if (error !== controller.signal.reason) throw error;
-    session.status = "time_limit";
+    await executerBlocs(blocs, controleur.signal);
+    session.statut = "complete";
+  } catch (erreur) {
+    if (erreur !== controleur.signal.reason) throw erreur;
+    session.statut = "time_limit";
   } finally {
-    clearTimeout(deadlineTimer);
+    clearTimeout(minuterieLimite);
   }
-  session.duration = Math.round(Math.min(elapsedTime(), SESSION_LIMIT));
-  session.file = session.rows.length ? createSessionFile() : null;
-  showResult();
+  session.duree = Math.round(Math.min(tempsEcoule(), LIMITE_SESSION));
+  session.fichier = session.lignes.length ? creerFichierSession() : null;
+  afficherResultat();
 });
 
-function csvCell(value) {
-  if (typeof value === "number") return String(value).replace(".", ",");
-  const text = String(value);
-  return /[;"\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+function celluleCsv(valeur) {
+  if (typeof valeur === "number") return String(valeur).replace(".", ",");
+  const texte = String(valeur);
+  return /[;"\r\n]/.test(texte) ? '"' + texte.replaceAll('"', '""') + '"' : texte;
 }
 
-function createSessionFile() {
-  const metadata = {
+function creerFichierSession() {
+  const metadonnees = {
     session_id: session.id,
-    session_type: sessionType,
-    protocol_version: PROTOCOL_VERSION,
+    session_type: typeSession,
+    protocol_version: VERSION_PROTOCOLE,
     mode,
     stimulus_type: session.type,
-    session_status: session.status,
-    session_duration_ms: session.duration,
+    session_status: session.statut,
+    session_duration_ms: session.duree,
   };
-  const rows = session.rows.map(trial => {
-    const row = { ...metadata, ...trial };
-    return COLUMNS.map(column => csvCell(row[column])).join(CSV_SEPARATOR);
+  const lignes = session.lignes.map(essai => {
+    const ligne = { ...metadonnees, ...essai };
+    return COLONNES.map(colonne => celluleCsv(ligne[colonne])).join(SEPARATEUR_CSV);
   });
-  const csv = "\uFEFF" + [COLUMNS.join(CSV_SEPARATOR), ...rows].join("\r\n") + "\r\n";
-  const name = ["sternberg", sessionType, mode, session.type, session.id].join("-") + ".csv";
-  return { csv, name };
+  const csv = "\uFEFF" + [COLONNES.join(SEPARATEUR_CSV), ...lignes].join("\r\n") + "\r\n";
+  const nom = ["sternberg", typeSession, mode, session.type, session.id].join("-") + ".csv";
+  return { csv, nom };
 }
 
-async function saveResult() {
-  retrySave.hidden = true;
-  restart.disabled = true;
-  saveStatus.hidden = false;
-  saveStatus.textContent = "Enregistrement des résultats…";
+async function enregistrerResultat() {
+  reessayerEnvoi.hidden = true;
+  recommencer.disabled = true;
+  etatEnvoi.hidden = false;
+  etatEnvoi.textContent = "Enregistrement des résultats…";
   try {
-    const response = await fetch(COLLECTOR_URL, {
+    const reponse = await fetch(ADRESSE_COLLECTEUR, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Collector-Key": invite },
-      body: JSON.stringify({ sessionId: session.id, csv: session.file.csv, identity: session.identity }),
+      headers: { "Content-Type": "application/json", "X-Collector-Key": cleInvitation },
+      body: JSON.stringify({ sessionId: session.id, csv: session.fichier.csv, identity: session.identite }),
       keepalive: true,
       signal: AbortSignal.timeout(12000),
     });
-    if (!response.ok || (await response.json()).saved !== true) throw new Error("Result not saved");
-    saveStatus.textContent = "Vos résultats ont été enregistrés.";
+    if (!reponse.ok || (await reponse.json()).saved !== true) throw new Error("Le collecteur n’a pas confirmé l’enregistrement.");
+    etatEnvoi.textContent = "Vos résultats ont été enregistrés.";
   } catch {
-    saveStatus.textContent = "L’envoi a échoué. Réessayez ou téléchargez le CSV pour le remettre à la personne qui vous a invité.";
-    retrySave.hidden = false;
+    etatEnvoi.textContent = "L’envoi a échoué. Réessayez ou téléchargez le CSV pour le remettre à la personne qui vous a invité.";
+    reessayerEnvoi.hidden = false;
   } finally {
-    restart.disabled = false;
+    recommencer.disabled = false;
   }
 }
 
-retrySave.addEventListener("click", saveResult);
+reessayerEnvoi.addEventListener("click", enregistrerResultat);
 window.addEventListener("online", () => {
-  if (!result.hidden && !retrySave.hidden) saveResult();
+  if (!resultat.hidden && !reessayerEnvoi.hidden) enregistrerResultat();
 });
 
-download.addEventListener("click", () => {
-  const { csv, name } = session.file;
+telecharger.addEventListener("click", () => {
+  const { csv, nom } = session.fichier;
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
+  const lien = document.createElement("a");
+  lien.href = url;
+  lien.download = nom;
+  document.body.append(lien);
+  lien.click();
+  lien.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-restart.addEventListener("click", () => {
+recommencer.addEventListener("click", () => {
   session = null;
-  testForm.reset();
-  result.hidden = true;
+  formulaireTest.reset();
+  resultat.hidden = true;
   intro.hidden = false;
-  testChoices[0].focus();
+  choixTest[0].focus();
 });
 
-testChoices.forEach(button => { button.disabled = false; });
+choixTest.forEach(bouton => { bouton.disabled = false; });

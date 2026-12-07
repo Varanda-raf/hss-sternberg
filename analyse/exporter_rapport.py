@@ -1,22 +1,22 @@
-"""Publish a reproducible snapshot of the aggregate Sternberg results."""
+"""Exporter un rapport reproductible à partir des résultats agrégés de Sternberg."""
 
 import base64
 import inspect
 import json
 from pathlib import Path
 
-from analyser import ROOT, write_atomic
+from analyser import RACINE, ecrire_atomiquement
 
 
-TITLE = "Mémoire à court terme · Expérience de Sternberg"
+TITRE = "Mémoire à court terme · Expérience de Sternberg"
 ARTICLE = "https://doi.org/10.1126/science.153.3736.652"
-REPOSITORY = "https://github.com/Varanda-raf/hss-sternberg"
-OBJECTIVE = (
+DEPOT = "https://github.com/Varanda-raf/hss-sternberg"
+OBJECTIF = (
     "Dans une tâche de reconnaissance, le temps de décision augmente-t-il avec "
     "le nombre de chiffres mémorisés ? Nous examinons aussi si cette augmentation "
     "diffère entre les essais où la cible est présente et ceux où elle est absente."
 )
-METHOD = (
+METHODE = (
     "Chaque session du protocole 5 comprend deux essais d’entraînement et 36 essais de "
     "test. Chaque chiffre de la série est présenté pendant 1,2 s. Après un délai de "
     "2 s et un signal de 250 ms, la personne dispose de 4 s pour indiquer si la "
@@ -32,143 +32,148 @@ METHOD = (
     "La pente combinée pondère les deux conditions à parts égales. Les intervalles "
     "de confiance à 95 % utilisent la distribution t de Student entre personnes.",
 )
-HISTORY = (
+COMPARAISON_HISTORIQUE = (
     "Dans l’expérience 1 de Sternberg (1966), la pente combinée était de 37,9 ms "
     "par chiffre. Ce repère est descriptif. Le matériel, les étapes de l’essai "
     "et le nombre d’essais diffèrent entre les deux protocoles."
 )
-SCOPE = (
-    "Ce rapport porte sur les sessions chiffres de la collecte principale. "
+PERIMETRE = (
+    "Ce rapport porte sur les sessions chiffres retenues pour l’analyse principale. "
     "Les estimations sont affichées à partir de trois personnes par analyse. "
     "L’objectif de recrutement est de dix personnes admissibles."
 )
 
 
-def results_html(snapshot):
+def construire_resultats_html(resume):
     from datetime import date
     from html import escape
 
-    def number(value):
-        return f"{value:.1f}".replace(".", ",")
+    def formater_nombre(valeur):
+        return f"{valeur:.1f}".replace(".", ",")
 
-    def row(label, sample, estimate, unit):
-        value = f"{number(estimate['value'])} {unit}"
-        low, high = map(number, estimate["ci"])
+    def ligne(libelle, effectif, estimation, unite):
+        valeur = f"{formater_nombre(estimation['value'])} {unite}"
+        borne_basse, borne_haute = map(formater_nombre, estimation["ci"])
         return (
-            f"<tr><th scope='row'>{label}</th><td>{sample}</td>"
-            f"<td>{value}</td><td>[{low} ; {high}]</td></tr>"
+            f"<tr><th scope='row'>{libelle}</th><td>{effectif}</td>"
+            f"<td>{valeur}</td><td>[{borne_basse} ; {borne_haute}]</td></tr>"
         )
 
-    updated = date.fromisoformat(snapshot["date"]).strftime("%d/%m/%Y")
-    participants = snapshot["participants"]
-    sample = snapshot["fit_participants"]
-    rows = []
-    summary = (
-        f"<p>Données consolidées le <strong>{escape(updated)}</strong>. "
+    date_actualisation = date.fromisoformat(resume["date"]).strftime("%d/%m/%Y")
+    participants = resume["participants"]
+    effectif = resume["fit_participants"]
+    lignes = []
+    introduction = (
+        f"<p>Données consolidées le <strong>{escape(date_actualisation)}</strong>. "
         f"<strong>{participants}</strong> personnes admissibles pour l’analyse principale. "
-        f"{snapshot['study_sessions']} sessions reçues et {snapshot['excluded_sessions']} "
-        "écartées, tous stimuli confondus.</p>"
+        f"{resume['study_sessions']} sessions reçues dans la collecte régulière et "
+        f"{resume['excluded_sessions']} écartées, tous stimuli confondus.</p>"
     )
-    contrast = snapshot["contrast"]
-    if contrast:
-        rows.append(row("Six chiffres moins deux", participants, contrast, "ms"))
-    slopes = snapshot["slopes"]
-    if slopes:
-        for key, label in (
+    if resume.get("promoted_pilots"):
+        introduction += (
+            "<p>L’analyse principale inclut une session pilote sur les chiffres, "
+            "admissible selon les mêmes critères et intégrée avec l’accord de la participante.</p>"
+        )
+    contraste = resume["contrast"]
+    if contraste:
+        lignes.append(ligne("Six chiffres moins deux", participants, contraste, "ms"))
+    pentes = resume["slopes"]
+    if pentes:
+        for cle, libelle in (
             ("combined", "Pente combinée"),
             ("present", "Pente, cible présente"),
             ("absent", "Pente, cible absente"),
             ("difference", "Différence de pentes, absente moins présente"),
         ):
-            rows.append(row(label, sample, slopes[key], "ms/chiffre"))
-    if not rows:
-        return summary + "<p>Les estimations seront affichées lorsque l’effectif le permettra.</p>"
-    table = (
+            lignes.append(ligne(libelle, effectif, pentes[cle], "ms/chiffre"))
+    if not lignes:
+        return introduction + "<p>Les estimations seront affichées lorsque l’effectif le permettra.</p>"
+    tableau = (
         "<div class='table'><table><thead><tr>"
         "<th scope='col'>Mesure</th><th scope='col'>Personnes</th>"
         "<th scope='col'>Estimation</th><th scope='col'>IC à 95 %</th>"
-        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+        "</tr></thead><tbody>" + "".join(lignes) + "</tbody></table></div>"
     )
-    quality = snapshot["quality"]
-    quality_note = (
-        f"<p>Sur {quality['trials']} essais de test, {quality['valid_correct']} temps "
-        f"corrects ont été retenus, avec {quality['incorrect']} réponses incorrectes, "
-        f"{quality['timeouts']} omissions et {quality['other_exclusions']} autres exclusions.</p>"
-    ) if quality else ""
-    uncertainty = ""
-    if contrast and contrast["ci"][0] <= 0 <= contrast["ci"][1]:
-        uncertainty = "<p>L’intervalle du contraste principal inclut zéro.</p>"
-    return summary + table + quality_note + uncertainty
+    qualite = resume["quality"]
+    note_qualite = (
+        f"<p>Sur {qualite['trials']} essais de test, {qualite['valid_correct']} temps "
+        f"corrects ont été retenus, avec {qualite['incorrect']} réponses incorrectes, "
+        f"{qualite['timeouts']} omissions et {qualite['other_exclusions']} autres exclusions.</p>"
+    ) if qualite else ""
+    incertitude = ""
+    if contraste and contraste["ci"][0] <= 0 <= contraste["ci"][1]:
+        incertitude = "<p>L’intervalle du contraste principal inclut zéro.</p>"
+    return introduction + tableau + note_qualite + incertitude
 
 
-def curve_png(snapshot):
-    if not snapshot["curve"]:
+def construire_courbe_png(resume):
+    if not resume["curve"]:
         return None
 
     from io import BytesIO
 
     from matplotlib.figure import Figure
 
-    curve = snapshot["curve"]
-    slopes = snapshot["slopes"]
-    sizes = [item["size"] for item in curve]
+    courbe = resume["curve"]
+    pentes = resume["slopes"]
+    longueurs = [point["size"] for point in courbe]
     figure = Figure(figsize=(7.1, 4.1), layout="constrained", facecolor="white")
     axes = figure.subplots()
-    axes.plot(sizes, [item["present"] for item in curve], "o-", color="#176858",
+    axes.plot(longueurs, [point["present"] for point in courbe], "o-", color="#176858",
               linewidth=2, label="Cible présente")
-    axes.plot(sizes, [item["absent"] for item in curve], "s-", color="#97491e",
+    axes.plot(longueurs, [point["absent"] for point in courbe], "s-", color="#97491e",
               linewidth=2, label="Cible absente")
-    axes.plot(sizes, [slopes["combined_intercept"] + slopes["combined"]["value"] * size for size in sizes],
+    axes.plot(longueurs, [pentes["combined_intercept"] + pentes["combined"]["value"] * size for size in longueurs],
               "--", color="#3d4859", linewidth=1.6, label="Ajustement combiné")
-    axes.set(xlabel="Nombre de chiffres mémorisés", ylabel="Temps de réaction (ms)", xticks=sizes)
+    axes.set(xlabel="Nombre de chiffres mémorisés", ylabel="Temps de réaction (ms)", xticks=longueurs)
     axes.grid(axis="y", alpha=0.25)
     axes.spines[["top", "right"]].set_visible(False)
     axes.legend(frameon=False, loc="best")
-    buffer = BytesIO()
-    figure.savefig(buffer, format="png", dpi=125)
-    return buffer.getvalue()
+    tampon = BytesIO()
+    figure.savefig(tampon, format="png", dpi=125)
+    return tampon.getvalue()
 
 
-def notebook(snapshot, table, chart):
-    def markdown(identifier, source):
-        return {"cell_type": "markdown", "id": identifier, "metadata": {}, "source": source.splitlines(keepends=True)}
+def carnet(resume, tableau, graphique):
+    def cellule_markdown(identifiant, source):
+        return {"cell_type": "markdown", "id": identifiant, "metadata": {}, "source": source.splitlines(keepends=True)}
 
-    def code(identifier, source, count, data=None):
-        outputs = [{"output_type": "execute_result", "execution_count": count,
-                    "metadata": {}, "data": data}] if data else []
-        return {"cell_type": "code", "id": identifier, "metadata": {},
-                "source": source.splitlines(keepends=True), "execution_count": count, "outputs": outputs}
+    def cellule_code(identifiant, source, numero, contenu=None):
+        sorties = [{"output_type": "execute_result", "execution_count": numero,
+                    "metadata": {}, "data": contenu}] if contenu else []
+        return {"cell_type": "code", "id": identifiant, "metadata": {},
+                "source": source.splitlines(keepends=True), "execution_count": numero, "outputs": sorties}
 
-    saved = repr(json.dumps(snapshot, ensure_ascii=False, allow_nan=False, indent=2))
-    load = f"""import json
+    resume_integre = repr(json.dumps(resume, ensure_ascii=False, allow_nan=False, indent=2))
+    chargement = f"""import json
 from pathlib import Path
 
-snapshot_publie = json.loads({saved})
+resume_publie = json.loads({resume_integre})
 chemin = Path("data/analise/resume-rapport.json")
 chemin_local = next((p for p in (chemin, Path("..") / chemin) if p.is_file()), None)
-snapshot = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local else snapshot_publie
+resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local else resume_publie
 """
-    cells = [
-        markdown("objectif", f"# {TITLE}\n\n## Objectif\n\n{OBJECTIVE}"),
-        markdown("methode", "## Méthode\n\n" + "\n\n".join(METHOD) + "\n\n" + SCOPE),
-        markdown("source", "## Données agrégées\n\n"
+    cellules = [
+        cellule_markdown("objectif", f"# {TITRE}\n\n## Objectif\n\n{OBJECTIF}"),
+        cellule_markdown("methode", "## Méthode\n\n" + "\n\n".join(METHODE) + "\n\n" + PERIMETRE),
+        cellule_markdown("source", "## Données agrégées\n\n"
                  "La cellule charge le dernier résumé local produit par l’analyse s’il est disponible. "
                  "Le résumé inclus dans le notebook permet de reproduire la version publiée."),
-        code("charger", load, 1),
-        markdown("resultats", "## Résultats"),
-        code("tableau", "from IPython.display import HTML\n\n" + inspect.getsource(results_html)
-             + "\nHTML(results_html(snapshot))\n", 2, {"text/html": table}),
-        code("courbe", "from IPython.display import Image\n\n" + inspect.getsource(curve_png)
-             + "\nfigure = curve_png(snapshot)\nImage(data=figure) if figure else None\n",
-             3, {"image/png": base64.b64encode(chart).decode("ascii")} if chart else None),
-        markdown("reference", f"## Comparaison historique\n\n{HISTORY} "
+        cellule_code("charger", chargement, 1),
+        cellule_markdown("resultats", "## Résultats"),
+        cellule_code("tableau", "from IPython.display import HTML\n\n" + inspect.getsource(construire_resultats_html)
+             + "\nHTML(construire_resultats_html(resume))\n", 2, {"text/html": tableau}),
+        cellule_code("courbe", "from IPython.display import Image\n\n" + inspect.getsource(construire_courbe_png)
+             + "\ngraphique = construire_courbe_png(resume)\nImage(data=graphique) if graphique else None\n",
+             3, {"image/png": base64.b64encode(graphique).decode("ascii")} if graphique else None),
+        cellule_markdown("reference", f"## Comparaison historique\n\n{COMPARAISON_HISTORIQUE} "
                  f"[Sternberg, 1966, figure 1]({ARTICLE})\n\n"
                  "Les données individuelles restent dans l’espace de travail privé. "
                  "[Plan d’analyse](plan.md) · [Rapport GitHub Pages]"
                  "(https://varanda-raf.github.io/hss-sternberg/rapport.html)"),
     ]
     return {
-        "cells": cells,
+        "cells": cellules,
         "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                      "language_info": {"name": "python", "file_extension": ".py", "mimetype": "text/x-python"}},
         "nbformat": 4,
@@ -176,19 +181,19 @@ snapshot = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local 
     }
 
 
-def page(table, chart):
+def construire_page(tableau, graphique):
     figure = (
         "<figure><img alt='Temps de réaction par nombre de chiffres et présence de la cible' "
-        f"src='data:image/png;base64,{base64.b64encode(chart).decode('ascii')}'>"
+        f"src='data:image/png;base64,{base64.b64encode(graphique).decode('ascii')}'>"
         "<figcaption>Moyenne des temps par condition et ajustement linéaire combiné.</figcaption></figure>"
-    ) if chart else ""
-    method = "\n".join(f"<p>{paragraph}</p>" for paragraph in METHOD)
+    ) if graphique else ""
+    methode = "\n".join(f"<p>{paragraph}</p>" for paragraph in METHODE)
     return f"""<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{TITLE}</title>
+<title>{TITRE}</title>
 <style>
 body {{ margin: 0; color: #172a26; background: #f5f8f6; font: 1rem/1.6 system-ui, sans-serif; }}
 main {{ max-width: 760px; margin: auto; padding: 2rem 1rem 3rem; }}
@@ -209,37 +214,37 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 </head>
 <body>
 <main>
-<h1>{TITLE}</h1>
-<p>{OBJECTIVE}</p>
+<h1>{TITRE}</h1>
+<p>{OBJECTIF}</p>
 <h2>Résultats</h2>
-{table}
+{tableau}
 {figure}
-<p>{SCOPE}</p>
+<p>{PERIMETRE}</p>
 <h2>Méthode</h2>
-{method}
+{methode}
 <h2>Comparaison historique</h2>
-<p>{HISTORY} <a href="{ARTICLE}">Sternberg, 1966, figure 1</a></p>
+<p>{COMPARAISON_HISTORIQUE} <a href="{ARTICLE}">Sternberg, 1966, figure 1</a></p>
 <h2>Reproductibilité</h2>
 <p>Le notebook contient le résumé agrégé utilisé pour ces résultats. Les données individuelles restent dans l’espace de travail privé.</p>
-<p><a href="{REPOSITORY}/blob/main/analyse/rapport.ipynb">Notebook Jupyter</a> ·
-<a href="{REPOSITORY}/blob/main/analyse/plan.md">Plan d’analyse</a></p>
+<p><a href="{DEPOT}/blob/main/analyse/rapport.ipynb">Notebook Jupyter</a> ·
+<a href="{DEPOT}/blob/main/analyse/plan.md">Plan d’analyse</a></p>
 </main>
 </body>
 </html>
 """
 
 
-def main():
-    source = ROOT / "data" / "analise" / "resume-rapport.json"
+def exporter_rapport():
+    source = RACINE / "data" / "analise" / "resume-rapport.json"
     if not source.is_file():
         raise SystemExit("Exécutez analyse/analyser.py avant d’exporter le rapport.")
-    snapshot = json.loads(source.read_text(encoding="utf-8"))
-    table = results_html(snapshot)
-    chart = curve_png(snapshot)
-    document = json.dumps(notebook(snapshot, table, chart), indent=1, ensure_ascii=False, allow_nan=False)
-    write_atomic(ROOT / "analyse" / "rapport.ipynb", (document + "\n").encode("utf-8"))
-    write_atomic(ROOT / "docs" / "rapport.html", page(table, chart).encode("utf-8"))
+    resume = json.loads(source.read_text(encoding="utf-8"))
+    tableau = construire_resultats_html(resume)
+    graphique = construire_courbe_png(resume)
+    document = json.dumps(carnet(resume, tableau, graphique), indent=1, ensure_ascii=False, allow_nan=False)
+    ecrire_atomiquement(RACINE / "analyse" / "rapport.ipynb", (document + "\n").encode("utf-8"))
+    ecrire_atomiquement(RACINE / "docs" / "rapport.html", construire_page(tableau, graphique).encode("utf-8"))
 
 
 if __name__ == "__main__":
-    main()
+    exporter_rapport()

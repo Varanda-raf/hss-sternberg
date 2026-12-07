@@ -20,462 +20,483 @@ from matplotlib import pyplot as plt
 from scipy.stats import t
 
 
-ROOT = Path(__file__).resolve().parents[1]
-SIZES = tuple(range(1, 7))
-MODES = {"distance": "Remoto", "presentiel": "Presencial"}
-STIMULI = {"digits": "Dígitos", "symbols": "Símbolos abstratos"}
-RT_FLAGS = {
-    "focus_lost": "perda de foco",
-    "timeout": "omissão, entra como erro",
-    "invalid_rt": "tempo ausente ou inválido",
-    "out_of_range": "tempo fora do intervalo",
-    "too_fast": "resposta abaixo de 150 ms",
+RACINE = Path(__file__).resolve().parents[1]
+LONGUEURS = tuple(range(1, 7))
+MODES = {"distance": "À distance", "presentiel": "En présentiel"}
+STIMULI = {"digits": "Chiffres", "symbols": "Symboles abstraits"}
+MOTIFS_EXCLUSION_TEMPS = {
+    "focus_lost": "perte de focus",
+    "timeout": "omission comptée comme erreur",
+    "invalid_rt": "temps manquant ou invalide",
+    "out_of_range": "temps hors de l’intervalle admis",
+    "too_fast": "réponse en moins de 150 ms",
 }
 
 
 @dataclass(frozen=True)
-class TrialRT:
-    number: str
-    size: int
-    target: str
-    response: str
-    correct: bool
-    focus_lost: bool
-    original_ms: str
-    included_ms: float | None
-    status: str
+class TempsEssai:
+    numero: str
+    longueur: int
+    cible: str
+    reponse: str
+    exacte: bool
+    perte_focus: bool
+    temps_origine_ms: str
+    temps_retenu_ms: float | None
+    statut: str
 
 
 @dataclass
 class Session:
-    email: str
-    order: tuple
+    courriel: str
+    ordre: tuple
+    phase: str
     mode: str
     stimulus: str
-    times: dict
-    accuracy: dict
-    trials: list[TrialRT]
+    temps: dict
+    exactitude: dict
+    essais: list[TempsEssai]
 
     @property
-    def contrast(self):
-        return self.times[6] - self.times[2]
+    def contraste(self):
+        return self.temps[6] - self.temps[2]
 
 
 @dataclass(frozen=True)
-class TargetProfile:
+class ProfilCible:
     present: tuple
     absent: tuple
-    present_fit: tuple
-    absent_fit: tuple
-    combined_fit: tuple
+    ajustement_presente: tuple
+    ajustement_absente: tuple
+    ajustement_combine: tuple
 
 
-def read_table(path, delimiter):
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        return list(csv.DictReader(stream, delimiter=delimiter))
+def lire_tableau(chemin, separateur):
+    with chemin.open(encoding="utf-8-sig", newline="") as flux:
+        return list(csv.DictReader(flux, delimiter=separateur))
 
 
-def read_identities(path):
-    if not path.exists():
+def lire_identites(chemin):
+    if not chemin.exists():
         return {}
-    identities = {}
-    for row in read_table(path, "\t"):
-        instant = row.get("recebido_em_utc")
-        # The private spreadsheet export prefixes potentially formula-like text.
-        email = re.sub(r"^'(?=[=+\-@])", "", row["email"]).strip().casefold()
-        if email and instant:
+    identites = {}
+    for ligne in lire_tableau(chemin, "\t"):
+        instant = ligne.get("recebido_em_utc")
+        # Le registre préfixe les valeurs que le tableur pourrait lire comme des formules.
+        courriel = re.sub(r"^'(?=[=+\-@])", "", ligne["email"]).strip().casefold()
+        if courriel and instant:
             try:
-                received = datetime.fromisoformat(instant)
+                reception = datetime.fromisoformat(instant)
             except ValueError:
                 continue
-            if received.tzinfo is not None:
-                identities[row["session_id"]] = (email, received)
-    return identities
+            if reception.tzinfo is not None:
+                identites[ligne["session_id"]] = (courriel, reception)
+    return identites
 
 
-def reaction_time(row):
-    if row["focus_lost"] == "true":
+def temps_reaction(ligne):
+    if ligne["focus_lost"] == "true":
         return "focus_lost", None
-    if row["response"] == "timeout":
+    if ligne["response"] == "timeout":
         return "timeout", None
     try:
-        value = float(row.get("rt_ms", "").replace(",", "."))
+        valeur = float(ligne.get("rt_ms", "").replace(",", "."))
     except (AttributeError, ValueError):
         return "invalid_rt", None
-    if not math.isfinite(value) or value < 0 or value > 4000:
+    if not math.isfinite(valeur) or valeur < 0 or valeur > 4000:
         return "out_of_range", None
-    if value < 150:
+    if valeur < 150:
         return "too_fast", None
-    if row["correct"] != "true":
+    if ligne["correct"] != "true":
         return "incorrect", None
-    return "included", value
+    return "included", valeur
 
 
-def evaluate(path, phase, identities, rejected_trials):
-    match = re.fullmatch(r"sternberg-(pilot|study)-(distance|presentiel)-(digits|symbols)-([0-9a-f-]+)\.csv", path.name)
-    if not match:
-        return None, "desconhecida", "nome de arquivo inválido"
-    file_phase, mode, stimulus, session_id = match.groups()
-    rows = read_table(path, ";")
-    if not rows:
-        return None, mode, "CSV vazio"
-    identifiers = {"session_id": session_id, "session_type": phase, "mode": mode, "stimulus_type": stimulus}
-    if file_phase != phase or any(any(row.get(key) != value for key, value in identifiers.items()) for row in rows):
-        return None, mode, "metadados inconsistentes"
-    trials = [row for row in rows if row.get("trial_phase") == "test"]
-    if any(row.get("protocol_version") != "5" for row in rows):
-        return None, mode, "versão de protocolo diferente"
-    if len(trials) != 36 or any(row.get("session_status") != "complete" for row in rows):
-        return None, mode, "sessão incompleta"
-    sizes = Counter(row.get("set_size") for row in trials)
-    if sizes != Counter({str(size): 6 for size in SIZES}):
-        return None, mode, "distribuição de ensaios inválida"
-    if any(row.get("correct") not in {"true", "false"} or row.get("focus_lost") not in {"true", "false"} or
-           row.get("response") not in {"oui", "non", "timeout"} for row in trials):
-        return None, mode, "campos de resposta inconsistentes"
-    identity = identities.get(session_id)
-    if not identity:
-        return None, mode, "identificação ou data ausente"
+def evaluer_session(chemin, phase, identites, essais_ecartes):
+    correspondance = re.fullmatch(r"sternberg-(pilot|study)-(distance|presentiel)-(digits|symbols)-([0-9a-f-]+)\.csv", chemin.name)
+    if not correspondance:
+        return None, "Inconnu", "nom de fichier invalide"
+    phase_fichier, mode, stimulus, identifiant_session = correspondance.groups()
+    lignes = lire_tableau(chemin, ";")
+    if not lignes:
+        return None, mode, "CSV vide"
+    identifiants = {"session_id": identifiant_session, "session_type": phase, "mode": mode, "stimulus_type": stimulus}
+    if phase_fichier != phase or any(any(ligne.get(key) != valeur for key, valeur in identifiants.items()) for ligne in lignes):
+        return None, mode, "métadonnées incohérentes"
+    essais = [ligne for ligne in lignes if ligne.get("trial_phase") == "test"]
+    if any(ligne.get("protocol_version") != "5" for ligne in lignes):
+        return None, mode, "version du protocole différente"
+    if len(essais) != 36 or any(ligne.get("session_status") != "complete" for ligne in lignes):
+        return None, mode, "session incomplète"
+    longueurs = Counter(ligne.get("set_size") for ligne in essais)
+    if longueurs != Counter({str(longueur): 6 for longueur in LONGUEURS}):
+        return None, mode, "répartition des essais invalide"
+    if any(ligne.get("correct") not in {"true", "false"} or ligne.get("focus_lost") not in {"true", "false"} or
+           ligne.get("response") not in {"oui", "non", "timeout"} for ligne in essais):
+        return None, mode, "champs de réponse incohérents"
+    identite = identites.get(identifiant_session)
+    if not identite:
+        return None, mode, "identification ou date manquante"
 
-    responses = defaultdict(list)
-    correct_times = defaultdict(list)
-    processed = []
-    for row in trials:
-        size = int(row["set_size"])
-        status, rt = reaction_time(row)
-        correct = row["correct"] == "true"
-        if status in RT_FLAGS:
-            rejected_trials[(mode, RT_FLAGS[status])] += 1
-        if status in {"included", "incorrect", "timeout"}:
-            responses[size].append(status == "included")
-        if rt is not None:
-            correct_times[size].append(rt)
-        processed.append(TrialRT(
-            row.get("trial", ""), size, row.get("target_present", ""), row["response"],
-            correct, row["focus_lost"] == "true", row.get("rt_ms") or "", rt, status,
+    reponses = defaultdict(list)
+    temps_corrects = defaultdict(list)
+    essais_traites = []
+    for ligne in essais:
+        longueur = int(ligne["set_size"])
+        statut, temps_ms = temps_reaction(ligne)
+        exacte = ligne["correct"] == "true"
+        if statut in MOTIFS_EXCLUSION_TEMPS:
+            essais_ecartes[(mode, MOTIFS_EXCLUSION_TEMPS[statut])] += 1
+        if statut in {"included", "incorrect", "timeout"}:
+            reponses[longueur].append(statut == "included")
+        if temps_ms is not None:
+            temps_corrects[longueur].append(temps_ms)
+        essais_traites.append(TempsEssai(
+            ligne.get("trial", ""), longueur, ligne.get("target_present", ""), ligne["response"],
+            exacte, ligne["focus_lost"] == "true", ligne.get("rt_ms") or "", temps_ms, statut,
         ))
 
-    if any(len(correct_times[size]) < 3 for size in (2, 6)):
-        return None, mode, "menos de três acertos válidos em dois ou seis itens"
-    email, received = identity
-    times = {size: median(values) for size, values in correct_times.items() if values}
-    scores = {size: mean(values) for size, values in responses.items() if values}
-    return Session(email, (received, session_id), mode, stimulus, times, scores, processed), mode, None
+    if any(len(temps_corrects[longueur]) < 3 for longueur in (2, 6)):
+        return None, mode, "moins de trois réponses correctes et valides à deux ou à six chiffres"
+    courriel, reception = identite
+    temps = {longueur: median(valeurs) for longueur, valeurs in temps_corrects.items() if valeurs}
+    taux = {longueur: mean(valeurs) for longueur, valeurs in reponses.items() if valeurs}
+    return Session(courriel, (reception, identifiant_session), phase, mode, stimulus, temps, taux, essais_traites), mode, None
 
 
-def select_sessions(data, pilot_id):
-    identities = read_identities(data / "identificacao" / "participantes.tsv")
-    rejected_sessions = Counter()
-    rejected_trials = Counter()
-    candidates = []
-    files = sorted((data / "coleta").glob("sternberg-*.csv"))
-    for path in files:
-        session, mode, error = evaluate(path, "study", identities, rejected_trials)
+def selectionner_sessions(donnees, identifiant_pilote, *, integrer_pilote=False):
+    identites = lire_identites(donnees / "identificacao" / "participantes.tsv")
+    sessions_ecartees = Counter()
+    essais_ecartes = Counter()
+    sessions_admissibles = []
+    fichiers = sorted((donnees / "coleta").glob("sternberg-*.csv"))
+    for chemin in fichiers:
+        session, mode, motif = evaluer_session(chemin, "study", identites, essais_ecartes)
         if session:
-            candidates.append(session)
+            sessions_admissibles.append(session)
         else:
-            rejected_sessions[(mode, error)] += 1
+            sessions_ecartees[(mode, motif)] += 1
 
-    main = {}
-    for candidate in sorted(candidates, key=lambda x: x.order):
-        if candidate.email in main:
-            rejected_sessions[(candidate.mode, "participação duplicada")] += 1
+    principales = {}
+    for session in sorted(sessions_admissibles, key=lambda session: session.ordre):
+        if session.courriel in principales:
+            sessions_ecartees[(session.mode, "participation en double")] += 1
         else:
-            main[candidate.email] = candidate
-    digits = [item for item in main.values() if item.stimulus == "digits"]
-
-    extra = []
-    pilot_note = "Piloto sem seleção para a análise de sensibilidade."
-    if pilot_id:
-        matches = list((data / "piloto").glob(f"sternberg-pilot-*-{pilot_id}.csv"))
-        if len(matches) == 1:
-            pilot, _, error = evaluate(matches[0], "pilot", identities, Counter())
-            if not pilot:
-                pilot_note = f"Piloto fora da sensibilidade: {error}."
-            elif pilot.email in main:
-                pilot_note = "O piloto coincide com uma pessoa da coleta principal."
-            elif pilot.stimulus != "digits":
-                pilot_note = "O piloto escolhido usou símbolos abstratos."
+            principales[session.courriel] = session
+    pilote_sensibilite = []
+    note_pilote = "Aucune session pilote sélectionnée pour l’analyse de sensibilité."
+    if identifiant_pilote:
+        fichiers_pilotes = list((donnees / "piloto").glob(f"sternberg-pilot-*-{identifiant_pilote}.csv"))
+        if len(fichiers_pilotes) == 1:
+            essais_pilotes_ecartes = Counter()
+            pilote, _, motif = evaluer_session(fichiers_pilotes[0], "pilot", identites, essais_pilotes_ecartes)
+            if not pilote:
+                note_pilote = f"Session pilote écartée pour le motif suivant. {motif.capitalize()}."
+            elif pilote.courriel in principales:
+                note_pilote = "La personne a aussi participé à la collecte régulière. Sa session de collecte régulière a été retenue."
+            elif pilote.stimulus != "digits":
+                note_pilote = "La session pilote sélectionnée porte sur les symboles abstraits."
+            elif integrer_pilote:
+                principales[pilote.courriel] = pilote
+                essais_ecartes.update(essais_pilotes_ecartes)
+                note_pilote = (
+                    "Une session pilote sur les chiffres a été intégrée à l’analyse principale "
+                    "avec l’accord de la participante. Le CSV d’origine porte la mention « pilot »."
+                )
             else:
-                extra.append(pilot)
-                pilot_note = "Inclui um piloto de dígitos, separado na origem e de participante distinto."
-        elif not matches:
-            pilot_note = "O CSV do piloto escolhido ainda não está disponível."
+                pilote_sensibilite.append(pilote)
+                note_pilote = "L’analyse de sensibilité inclut une session pilote sur les chiffres d’une personne distincte."
+        elif not fichiers_pilotes:
+            note_pilote = "Le CSV de la session pilote sélectionnée est introuvable."
         else:
-            pilot_note = "Há mais de um arquivo para o piloto escolhido."
-    return files, list(main.values()), digits, extra, pilot_note, rejected_sessions, rejected_trials
+            note_pilote = "Plusieurs fichiers correspondent à la session pilote sélectionnée."
+    chiffres = [item for item in principales.values() if item.stimulus == "digits"]
+    return fichiers, list(principales.values()), chiffres, pilote_sensibilite, note_pilote, sessions_ecartees, essais_ecartes
 
 
-def mean_ci(values):
-    if not values:
+def moyenne_et_ic(valeurs):
+    if not valeurs:
         return None, None
-    average = mean(values)
-    if len(values) == 1:
-        return average, None
-    error = t.ppf(0.975, len(values) - 1) * stdev(values) / math.sqrt(len(values))
-    return average, (average - error, average + error)
+    moyenne = mean(valeurs)
+    if len(valeurs) == 1:
+        return moyenne, None
+    motif = t.ppf(0.975, len(valeurs) - 1) * stdev(valeurs) / math.sqrt(len(valeurs))
+    return moyenne, (moyenne - motif, moyenne + motif)
 
 
-def statistics(sessions):
-    return mean_ci([row.contrast for row in sessions])
+def statistique_contraste(sessions):
+    return moyenne_et_ic([ligne.contraste for ligne in sessions])
 
 
-def target_models(sessions, sizes, summarize=mean):
-    models = []
+def ajuster_par_cible(sessions, longueurs, resumer=mean):
+    modeles = []
     for session in sessions:
-        cells = defaultdict(list)
-        for trial in session.trials:
-            if trial.included_ms is not None:
-                cells[trial.size, trial.target].append(trial.included_ms)
-        if any(not cells[size, target] for size in sizes for target in ("true", "false")):
+        cellules = defaultdict(list)
+        for essai in session.essais:
+            if essai.temps_retenu_ms is not None:
+                cellules[essai.longueur, essai.cible].append(essai.temps_retenu_ms)
+        if any(not cellules[longueur, cible] for longueur in longueurs for cible in ("true", "false")):
             continue
-        yes = tuple(summarize(cells[size, "true"]) for size in sizes)
-        no = tuple(summarize(cells[size, "false"]) for size in sizes)
-        pooled = tuple((positive + negative) / 2 for positive, negative in zip(yes, no))
-        models.append(TargetProfile(yes, no, *(linear_regression(sizes, values) for values in (yes, no, pooled))))
-    return models
+        temps_presents = tuple(resumer(cellules[longueur, "true"]) for longueur in longueurs)
+        temps_absents = tuple(resumer(cellules[longueur, "false"]) for longueur in longueurs)
+        temps_combines = tuple((positive + negative) / 2 for positive, negative in zip(temps_presents, temps_absents))
+        modeles.append(ProfilCible(temps_presents, temps_absents, *(linear_regression(longueurs, valeurs) for valeurs in (temps_presents, temps_absents, temps_combines))))
+    return modeles
 
 
-def slope_rows(models, range_label):
-    def row(label, values, intercepts=()):
-        slope, ci = mean_ci(values)
-        return (range_label, label, len(values), number(slope), interval_text(ci, "ms/dígito"),
-                number(mean(intercepts)) if intercepts else "—")
+def lignes_pentes(modeles, plage):
+    def ligne(libelle, valeurs, ordonnees_origine=()):
+        pente, ic = moyenne_et_ic(valeurs)
+        return (plage, libelle, len(valeurs), formater_nombre(pente), formater_intervalle(ic, "ms/chiffre"),
+                formater_nombre(mean(ordonnees_origine)) if ordonnees_origine else "—")
 
     return [
-        row(label, [fit.slope for fit in fits], [fit.intercept for fit in fits])
-        for label, fits in (
-            ("Alvos combinados", [profile.combined_fit for profile in models]),
-            ("Alvo presente", [profile.present_fit for profile in models]),
-            ("Alvo ausente", [profile.absent_fit for profile in models]),
+        ligne(libelle, [ajustement.slope for ajustement in ajustements], [ajustement.intercept for ajustement in ajustements])
+        for libelle, ajustements in (
+            ("Conditions combinées", [profil.ajustement_combine for profil in modeles]),
+            ("Cible présente", [profil.ajustement_presente for profil in modeles]),
+            ("Cible absente", [profil.ajustement_absente for profil in modeles]),
         )
-    ] + [row("Diferença ausente − presente",
-             [profile.absent_fit.slope - profile.present_fit.slope for profile in models])]
+    ] + [ligne("Différence, cible absente moins cible présente",
+             [profil.ajustement_absente.slope - profil.ajustement_presente.slope for profil in modeles])]
 
 
-def export_reaction_times(output, selected, extra):
-    buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer, delimiter=";")
-    writer.writerow(("session_id", "session_type", "mode", "stimulus_type", "trial", "set_size",
+def exporter_temps_reaction(dossier_sortie, retenues, pilote_sensibilite):
+    tampon = io.StringIO(newline="")
+    ecrivain = csv.writer(tampon, delimiter=";")
+    ecrivain.writerow(("session_id", "session_type", "mode", "stimulus_type", "trial", "set_size",
                      "target_present", "response", "correct", "focus_lost", "rt_ms_original",
-                     "rt_ms_analysis", "rt_status"))
-    total = used = 0
-    for phase, sessions in (("study", selected), ("pilot", extra)):
+                     "rt_ms_analysis", "rt_status", "analysis_group"))
+    total = utilises = 0
+    for groupe_analyse, sessions in (("main", retenues), ("sensitivity", pilote_sensibilite)):
         for session in sessions:
-            for trial in session.trials:
-                included = trial.included_ms
-                writer.writerow((session.order[1], phase, session.mode, session.stimulus,
-                                 trial.number, trial.size, trial.target, trial.response,
-                                 str(trial.correct).lower(), str(trial.focus_lost).lower(), trial.original_ms,
-                                 str(included).replace(".", ",") if included is not None else "", trial.status))
+            for essai in session.essais:
+                retenu = essai.temps_retenu_ms
+                ecrivain.writerow((session.ordre[1], session.phase, session.mode, session.stimulus,
+                                 essai.numero, essai.longueur, essai.cible, essai.reponse,
+                                 str(essai.exacte).lower(), str(essai.perte_focus).lower(), essai.temps_origine_ms,
+                                 str(retenu).replace(".", ",") if retenu is not None else "",
+                                 essai.statut, groupe_analyse))
                 total += 1
-                used += included is not None
-    write_atomic(output / "tempos-de-reacao.csv", buffer.getvalue().encode("utf-8-sig"))
-    return total, used
+                utilises += retenu is not None
+    ecrire_atomiquement(dossier_sortie / "tempos-de-reacao.csv", tampon.getvalue().encode("utf-8-sig"))
+    return total, utilises
 
 
-def by_size(sessions):
+def par_longueur(sessions):
     return [
         (
-            size,
-            [row.times[size] for row in sessions if size in row.times],
-            [row.accuracy[size] for row in sessions if size in row.accuracy],
+            longueur,
+            [ligne.temps[longueur] for ligne in sessions if longueur in ligne.temps],
+            [ligne.exactitude[longueur] for ligne in sessions if longueur in ligne.exactitude],
         )
-        for size in SIZES
+        for longueur in LONGUEURS
     ]
 
 
-def number(value, digits=1):
-    if value is None:
+def formater_nombre(valeur, chiffres=1):
+    if valeur is None:
         return "—"
-    return f"{value:.{digits}f}".replace(".", ",")
+    return f"{valeur:.{chiffres}f}".replace(".", ",")
 
 
-def interval_text(interval, unit="ms"):
-    return "—" if interval is None else f"{number(interval[0])} a {number(interval[1])} {unit}"
+def formater_intervalle(intervalle, unite="ms"):
+    return "—" if intervalle is None else f"{formater_nombre(intervalle[0])} à {formater_nombre(intervalle[1])} {unite}"
 
 
-def plot_curve(primary, sensitivity):
-    fig, axis = plt.subplots(figsize=(8, 3.6), layout="constrained")
-    for sample, label, color, shape in (
-        (primary, "Coleta principal", "#285f4d", "o"),
-        (sensitivity, "Com o piloto", "#98581b", "s"),
+def tracer_contraste(principale, sensibilite, libelle_sensibilite):
+    figure, axe = plt.subplots(figsize=(8, 3.6), layout="constrained")
+    for echantillon, libelle, couleur, marqueur in (
+        (principale, "Analyse principale", "#285f4d", "o"),
+        (sensibilite, libelle_sensibilite, "#98581b", "s"),
     ):
-        points = [(size, mean(times)) for size, times, _ in by_size(sample) if times]
+        points = [(longueur, mean(temps)) for longueur, temps, _ in par_longueur(echantillon) if temps]
         if points:
             xs, ys = zip(*points)
-            axis.plot(xs, ys, color=color, marker=shape, label=label, linewidth=1.8)
-    axis.set(xlabel="Dígitos na sequência", ylabel="Tempo de resposta (ms)", xticks=SIZES)
-    axis.spines[["top", "right"]].set_visible(False)
-    axis.grid(axis="y", alpha=0.25)
-    if primary or sensitivity:
-        axis.legend(frameon=False)
+            axe.plot(xs, ys, color=couleur, marker=marqueur, label=libelle, linewidth=1.8)
+    axe.set(xlabel="Nombre de chiffres dans la série", ylabel="Temps de réponse (ms)", xticks=LONGUEURS)
+    axe.spines[["top", "right"]].set_visible(False)
+    axe.grid(axis="y", alpha=0.25)
+    if principale or sensibilite:
+        axe.legend(frameon=False)
     else:
-        axis.text(0.5, 0.5, "Aguardando sessões válidas", ha="center", transform=axis.transAxes)
-    return png(fig)
+        axe.text(0.5, 0.5, "En attente de sessions admissibles", ha="center", transform=axe.transAxes)
+    return png(figure)
 
 
-def plot_target_curve(models):
-    fig, axis = plt.subplots(figsize=(8, 3.6), layout="constrained")
-    if models:
-        for series, label, color, fill in (
-            ([profile.present for profile in models], "Alvo presente", "#285f4d", "#285f4d"),
-            ([profile.absent for profile in models], "Alvo ausente", "#98581b", "none"),
+def tracer_cibles(modeles):
+    figure, axe = plt.subplots(figsize=(8, 3.6), layout="constrained")
+    if modeles:
+        for series, libelle, couleur, remplissage in (
+            ([profil.present for profil in modeles], "Cible présente", "#285f4d", "#285f4d"),
+            ([profil.absent for profil in modeles], "Cible absente", "#98581b", "none"),
         ):
-            averaged = [mean(values) for values in zip(*series)]
-            axis.plot(SIZES, averaged, color=color, marker="o", markerfacecolor=fill, markersize=7,
-                      linestyle="none", label=label)
-        slope = mean(profile.combined_fit.slope for profile in models)
-        intercept = mean(profile.combined_fit.intercept for profile in models)
-        axis.plot(SIZES, [intercept + slope * size for size in SIZES], color="#445852", linewidth=1.6,
-                  label="Reta ajustada aos alvos combinados")
-        axis.legend(frameon=False)
+            moyennes = [mean(valeurs) for valeurs in zip(*series)]
+            axe.plot(LONGUEURS, moyennes, color=couleur, marker="o", markerfacecolor=remplissage, markersize=7,
+                      linestyle="none", label=libelle)
+        pente = mean(profil.ajustement_combine.slope for profil in modeles)
+        ordonnee_origine = mean(profil.ajustement_combine.intercept for profil in modeles)
+        axe.plot(LONGUEURS, [ordonnee_origine + pente * longueur for longueur in LONGUEURS], color="#445852", linewidth=1.6,
+                  label="Ajustement des conditions combinées")
+        axe.legend(frameon=False)
     else:
-        axis.text(0.5, 0.5, "Aguardando dados nas duas condições", ha="center", transform=axis.transAxes)
-    axis.set(xlabel="Dígitos na sequência", ylabel="Tempo de reação médio (ms)", xticks=SIZES)
-    axis.spines[["top", "right"]].set_visible(False)
-    axis.grid(axis="y", alpha=0.25)
-    return png(fig)
+        axe.text(0.5, 0.5, "En attente de données dans les deux conditions", ha="center", transform=axe.transAxes)
+    axe.set(xlabel="Nombre de chiffres dans la série", ylabel="Temps de réaction moyen (ms)", xticks=LONGUEURS)
+    axe.spines[["top", "right"]].set_visible(False)
+    axe.grid(axis="y", alpha=0.25)
+    return png(figure)
 
 
-def png(fig):
-    with io.BytesIO() as buffer:
-        fig.savefig(buffer, format="png", dpi=150)
-        plt.close(fig)
-        return buffer.getvalue()
+def png(figure):
+    with io.BytesIO() as tampon:
+        figure.savefig(tampon, format="png", dpi=150)
+        plt.close(figure)
+        return tampon.getvalue()
 
 
-def table(headers, rows):
-    head = "".join(f"<th scope='col'>{escape(str(value))}</th>" for value in headers)
-    body = "".join("<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in row) + "</tr>" for row in rows)
-    return f"<div class='table'><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+def tableau(entetes, lignes):
+    entete = "".join(f"<th scope='col'>{escape(str(valeur))}</th>" for valeur in entetes)
+    corps = "".join("<tr>" + "".join(f"<td>{escape(str(valeur))}</td>" for valeur in ligne) + "</tr>" for ligne in lignes)
+    return f"<div class='table'><table><thead><tr>{entete}</tr></thead><tbody>{corps}</tbody></table></div>"
 
 
-def write_atomic(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-        stream.write(data)
-        temporary = Path(stream.name)
+def ecrire_atomiquement(chemin, donnees):
+    with tempfile.NamedTemporaryFile(dir=chemin.parent, delete=False) as flux:
+        flux.write(donnees)
+        temporaire = Path(flux.name)
     try:
-        temporary.replace(path)
+        temporaire.replace(chemin)
     finally:
-        temporary.unlink(missing_ok=True)
+        temporaire.unlink(missing_ok=True)
 
 
-def report_snapshot(files, digits, models, exclusions, date):
-    def estimate(values):
-        if len(values) < 3:
+def resume_rapport(fichiers, chiffres, modeles, exclusions, date):
+    def estimer(valeurs):
+        if len(valeurs) < 3:
             return None
-        average, interval = mean_ci(values)
-        return {"value": round(average, 1), "ci": [round(bound, 1) for bound in interval]}
+        moyenne, intervalle = moyenne_et_ic(valeurs)
+        return {"value": round(moyenne, 1), "ci": [round(borne, 1) for borne in intervalle]}
 
-    snapshot = {
+    resume = {
         "date": date,
-        "study_sessions": len(files),
+        "study_sessions": len(fichiers),
         "excluded_sessions": sum(exclusions.values()),
-        "participants": len(digits),
-        "fit_participants": len(models),
-        "contrast": estimate([session.contrast for session in digits]),
+        "participants": len(chiffres),
+        "promoted_pilots": sum(session.phase == "pilot" for session in chiffres),
+        "fit_participants": len(modeles),
+        "contrast": estimer([session.contraste for session in chiffres]),
         "quality": None,
         "slopes": None,
         "curve": [],
     }
-    if len(digits) >= 3:
-        counts = Counter(trial.status for session in digits for trial in session.trials)
-        snapshot["quality"] = {
-            "trials": sum(counts.values()),
-            "valid_correct": counts["included"],
-            "incorrect": counts["incorrect"],
-            "timeouts": counts["timeout"],
-            "other_exclusions": sum(counts.values()) - counts["included"] - counts["incorrect"] - counts["timeout"],
+    if len(chiffres) >= 3:
+        effectifs = Counter(essai.statut for session in chiffres for essai in session.essais)
+        resume["quality"] = {
+            "trials": sum(effectifs.values()),
+            "valid_correct": effectifs["included"],
+            "incorrect": effectifs["incorrect"],
+            "timeouts": effectifs["timeout"],
+            "other_exclusions": sum(effectifs.values()) - effectifs["included"] - effectifs["incorrect"] - effectifs["timeout"],
         }
-    if len(models) >= 3:
-        snapshot["slopes"] = {
-            "combined": estimate([model.combined_fit.slope for model in models]),
-            "present": estimate([model.present_fit.slope for model in models]),
-            "absent": estimate([model.absent_fit.slope for model in models]),
-            "difference": estimate([model.absent_fit.slope - model.present_fit.slope for model in models]),
-            "combined_intercept": round(mean(model.combined_fit.intercept for model in models), 1),
+    if len(modeles) >= 3:
+        resume["slopes"] = {
+            "combined": estimer([model.ajustement_combine.slope for model in modeles]),
+            "present": estimer([model.ajustement_presente.slope for model in modeles]),
+            "absent": estimer([model.ajustement_absente.slope for model in modeles]),
+            "difference": estimer([model.ajustement_absente.slope - model.ajustement_presente.slope for model in modeles]),
+            "combined_intercept": round(mean(model.ajustement_combine.intercept for model in modeles), 1),
         }
-        snapshot["curve"] = [
+        resume["curve"] = [
             {
-                "size": size,
-                "present": round(mean(model.present[index] for model in models), 1),
-                "absent": round(mean(model.absent[index] for model in models), 1),
+                "size": longueur,
+                "present": round(mean(model.present[indice] for model in modeles), 1),
+                "absent": round(mean(model.absent[indice] for model in modeles), 1),
             }
-            for index, size in enumerate(SIZES)
+            for indice, longueur in enumerate(LONGUEURS)
         ]
-    return snapshot
+    return resume
 
 
-def render(data, pilot_id):
-    files, selected, digits, extra, pilot_note, exclusions, trials = select_sessions(data, pilot_id)
-    variants = [("Coleta principal", digits)]
-    if extra:
-        variants.append(("Sensibilidade com o piloto", digits + extra))
-    comparison = []
-    for label, sessions in variants:
-        delta, ci = statistics(sessions)
-        slopes = [linear_regression(tuple(sorted(row.times)), tuple(row.times[size] for size in sorted(row.times))).slope for row in sessions]
-        comparison.append((label, len(sessions), number(delta), interval_text(ci), number(mean(slopes)) if slopes else "—"))
-    exclusions_html = table(
-        ["Modalidade", "Motivo", "Sessões"],
-        [(MODES.get(mode, mode), reason, count) for (mode, reason), count in sorted(exclusions.items())],
-    ) if exclusions else "<p>Nenhuma sessão da coleta principal foi excluída.</p>"
-    trial_html = table(
-        ["Modalidade", "Ocorrência nos ensaios", "Total"],
-        [(MODES.get(mode, mode), reason, count) for (mode, reason), count in sorted(trials.items())],
-    ) if trials else ""
-    groups = []
-    for stimulus, label in STIMULI.items():
+def actualiser_analyse(donnees, identifiant_pilote, *, integrer_pilote=False):
+    fichiers, retenues, chiffres, pilote_sensibilite, note_pilote, exclusions, essais = selectionner_sessions(
+        donnees, identifiant_pilote, integrer_pilote=integrer_pilote,
+    )
+    chiffres_collecte_reguliere = [session for session in chiffres if session.phase == "study"]
+    pilotes_integres = len(chiffres) - len(chiffres_collecte_reguliere)
+    variants = [("Analyse principale", chiffres)]
+    sensibilite, libelle_sensibilite = [], ""
+    if pilotes_integres:
+        sensibilite, libelle_sensibilite = chiffres_collecte_reguliere, "Collecte régulière"
+    elif pilote_sensibilite:
+        sensibilite, libelle_sensibilite = chiffres + pilote_sensibilite, "Analyse de sensibilité avec le pilote"
+    if libelle_sensibilite:
+        variants.append((libelle_sensibilite, sensibilite))
+    comparaison = []
+    for libelle, sessions in variants:
+        delta, ic = statistique_contraste(sessions)
+        pentes = [linear_regression(tuple(sorted(ligne.temps)), tuple(ligne.temps[longueur] for longueur in sorted(ligne.temps))).slope for ligne in sessions]
+        comparaison.append((libelle, len(sessions), formater_nombre(delta), formater_intervalle(ic), formater_nombre(mean(pentes)) if pentes else "—"))
+    tableau_exclusions = tableau(
+        ["Modalité", "Motif", "Sessions"],
+        [(MODES.get(mode, mode), raison, effectif) for (mode, raison), effectif in sorted(exclusions.items())],
+    ) if exclusions else "<p>Toutes les sessions de la collecte régulière ont été retenues.</p>"
+    tableau_essais = tableau(
+        ["Modalité", "Motif relevé dans les essais", "Total"],
+        [(MODES.get(mode, mode), raison, effectif) for (mode, raison), effectif in sorted(essais.items())],
+    ) if essais else ""
+    groupes = []
+    for stimulus, libelle in STIMULI.items():
         for mode, name in MODES.items():
-            group = [row for row in selected if row.stimulus == stimulus and row.mode == mode]
+            group = [ligne for ligne in retenues if ligne.stimulus == stimulus and ligne.mode == mode]
             if group:
-                groups.append((label, name, len(group), number(mean(item.contrast for item in group))))
-    groups_html = table(["Estímulo", "Modalidade", "Pessoas", "Diferença média 6 − 2 (ms)"], groups)
-    details = table(
-        ["Dígitos", "Pessoas com tempo", "Acerto médio", "Tempo médio das medianas (ms)"],
-        [(size, len(times), number(mean(scores) * 100) + "%" if scores else "—", number(mean(times)) if times else "—")
-         for size, times, scores in by_size(digits)],
+                groupes.append((libelle, name, len(group), formater_nombre(mean(item.contraste for item in group))))
+    tableau_groupes = tableau(["Stimulus", "Modalité", "Personnes", "Différence moyenne 6 − 2 (ms)"], groupes)
+    tableau_details = tableau(
+        ["Chiffres", "Personnes avec un temps valide", "Exactitude moyenne", "Moyenne des temps médians (ms)"],
+        [(longueur, len(temps), formater_nombre(mean(taux) * 100) + "%" if taux else "—", formater_nombre(mean(temps)) if temps else "—")
+         for longueur, temps, taux in par_longueur(chiffres)],
     )
-    contrast = table(["Análise de dígitos", "Pessoas", "Diferença média 6 − 2 (ms)", "IC 95%", "Inclinação das medianas (ms/dígito)"], comparison)
-    models = target_models(digits, SIZES)
-    without_one = target_models(digits, SIZES[1:])
-    median_models = target_models(digits, SIZES, summarize=median)
-    pooled_slopes = [profile.combined_fit.slope for profile in models]
-    pooled_slope, pooled_ci = mean_ci(pooled_slopes)
-    absent_present = [profile.absent_fit.slope - profile.present_fit.slope for profile in models]
-    difference, difference_ci = mean_ci(absent_present)
-    difference_2_6, difference_2_6_ci = mean_ci(
-        [profile.absent_fit.slope - profile.present_fit.slope for profile in without_one],
+    contrast = tableau(["Analyse des chiffres", "Personnes", "Différence moyenne 6 − 2 (ms)", "IC à 95 %",
+                      "Pente des médianes (ms/chiffre)"], comparaison)
+    modeles = ajuster_par_cible(chiffres, LONGUEURS)
+    sans_un_chiffre = ajuster_par_cible(chiffres, LONGUEURS[1:])
+    modeles_medians = ajuster_par_cible(chiffres, LONGUEURS, resumer=median)
+    pentes_combinees = [profil.ajustement_combine.slope for profil in modeles]
+    pente_combinee, ic_combine = moyenne_et_ic(pentes_combinees)
+    differences_absente_presente = [profil.ajustement_absente.slope - profil.ajustement_presente.slope for profil in modeles]
+    difference, ic_difference = moyenne_et_ic(differences_absente_presente)
+    difference_deux_a_six, ic_difference_deux_a_six = moyenne_et_ic(
+        [profil.ajustement_absente.slope - profil.ajustement_presente.slope for profil in sans_un_chiffre],
     )
-    median_slope = mean(profile.combined_fit.slope for profile in median_models) if median_models else None
-    leave_one_out = [(sum(pooled_slopes) - value) / (len(pooled_slopes) - 1) for value in pooled_slopes] if len(pooled_slopes) > 1 else []
-    sensitivity_text = (
-        f"Com medianas por condição, a inclinação combinada foi {number(median_slope)} ms/dígito. "
-        f"Ao retirar uma pessoa por vez, a inclinação variou de {number(min(leave_one_out))} a {number(max(leave_one_out))} ms/dígito."
-    ) if leave_one_out else ""
-    sternberg_table = table(
-        ["Tamanhos", "Condição", "Pessoas", "Inclinação (ms/dígito)", "IC 95%", "Intercepto (ms)"],
-        slope_rows(models, "1 a 6") + slope_rows(without_one, "2 a 6"),
+    pente_mediane = mean(profil.ajustement_combine.slope for profil in modeles_medians) if modeles_medians else None
+    retrait_un_par_un = [(sum(pentes_combinees) - valeur) / (len(pentes_combinees) - 1) for valeur in pentes_combinees] if len(pentes_combinees) > 1 else []
+    texte_sensibilite = (
+        f"Avec les médianes par condition, la pente combinée est de {formater_nombre(pente_mediane)} ms/chiffre. "
+        f"En retirant une personne à la fois, elle varie de {formater_nombre(min(retrait_un_par_un))} "
+        f"à {formater_nombre(max(retrait_un_par_un))} ms/chiffre."
+    ) if retrait_un_par_un else ""
+    tableau_sternberg = tableau(
+        ["Longueurs", "Condition", "Personnes", "Pente (ms/chiffre)", "IC à 95 %", "Ordonnée à l’origine (ms)"],
+        lignes_pentes(modeles, "1 à 6") + lignes_pentes(sans_un_chiffre, "2 à 6"),
     )
-    output = data / "analise"
-    output.mkdir(parents=True, exist_ok=True)
-    rt_rows, rt_used = export_reaction_times(output, selected, extra)
-    chart = plot_curve(digits, digits + extra if extra else [])
-    write_atomic(output / "tempos-por-tamanho.png", chart)
-    source = base64.b64encode(chart).decode("ascii")
-    target_chart = plot_target_curve(models)
-    write_atomic(output / "curva-sternberg.png", target_chart)
-    target_source = base64.b64encode(target_chart).decode("ascii")
-    now = datetime.now(ZoneInfo("Europe/Paris"))
-    snapshot = report_snapshot(files, digits, models, exclusions, now.date().isoformat())
-    write_atomic(output / "resume-rapport.json", json.dumps(snapshot, indent=2, allow_nan=False).encode("utf-8"))
-    updated = now.strftime("%d/%m/%Y às %H:%M")
+    dossier_sortie = donnees / "analise"
+    dossier_sortie.mkdir(parents=True, exist_ok=True)
+    total_essais, temps_retenus = exporter_temps_reaction(dossier_sortie, retenues, pilote_sensibilite)
+    graphique = tracer_contraste(chiffres, sensibilite, libelle_sensibilite)
+    ecrire_atomiquement(dossier_sortie / "tempos-por-tamanho.png", graphique)
+    image_contraste = base64.b64encode(graphique).decode("ascii")
+    graphique_cibles = tracer_cibles(modeles)
+    ecrire_atomiquement(dossier_sortie / "curva-sternberg.png", graphique_cibles)
+    image_cibles = base64.b64encode(graphique_cibles).decode("ascii")
+    maintenant = datetime.now(ZoneInfo("Europe/Paris"))
+    resume = resume_rapport(fichiers, chiffres, modeles, exclusions, maintenant.date().isoformat())
+    ecrire_atomiquement(dossier_sortie / "resume-rapport.json", json.dumps(resume, indent=2, allow_nan=False).encode("utf-8"))
+    actualisation = maintenant.strftime("%d/%m/%Y à %H:%M")
     html = f"""<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
+<html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="180">
-<title>Análise preliminar · Sternberg</title>
+<title>Analyse préliminaire · Sternberg</title>
 <style>
 body {{ font: 16px/1.55 system-ui, sans-serif; color: #172a22; background: #f3f6f3; margin: 0; }}
 main {{ max-width: 860px; padding: 2rem 1rem 3rem; margin: auto; }}
@@ -492,55 +513,70 @@ figure {{ margin: .7rem 0 1rem; }}
 img {{ width: 100%; height: auto; }}
 </style></head>
 <body><main>
-<h1>Análise preliminar de Sternberg</h1>
-<p class="meta">Atualizado em {updated}, horário de Paris.</p>
-<p><strong>{len(digits)} de 10</strong> participantes válidos na análise principal de dígitos. {len(files)} CSVs recebidos na coleta principal.</p>
-<h2>Seis versus dois dígitos</h2>
+<h1>Analyse préliminaire de Sternberg</h1>
+<p class="meta">Mis à jour le {actualisation}, heure de Paris.</p>
+<p><strong>{len(chiffres)} sur 10</strong> personnes admissibles pour l’analyse principale des chiffres.
+La collecte régulière a reçu {len(fichiers)} fichiers CSV.</p>
+<h2>Six chiffres moins deux</h2>
 {contrast}
-<p>{escape(pilot_note)}</p>
-<p>O contraste é calculado dentro de cada participante. Os intervalos usam a distribuição t de Student. A inclusão do piloto é uma análise exploratória feita em paralelo à análise principal.</p>
-<h2>Tempo de resposta por tamanho</h2>
-<figure><img alt="Curva da média das medianas de tempo das respostas corretas, por tamanho da sequência" src="data:image/png;base64,{source}"></figure>
-{details}
-<h2>Análise no formato de Sternberg</h2>
-<p>Para cada pessoa, calculamos a média dos tempos corretos para cada tamanho e condição. As retas usam quadrados mínimos, e as inclinações são resumidas entre pessoas. O modelo combinado dá o mesmo peso às duas condições de alvo.</p>
-<figure><img alt="Tempos médios com alvo presente e ausente, com uma reta ajustada aos alvos combinados" src="data:image/png;base64,{target_source}"></figure>
-{sternberg_table}
-<p>Um ajuste exige pelo menos um tempo válido em cada tamanho e condição do intervalo. Os ajustes de 2 a 6 dígitos mostram quanto a comparação depende do caso de um só dígito.</p>
-<p>O intercepto é o tempo previsto para uma sequência de tamanho zero, uma extrapolação que reúne os componentes constantes do modelo.</p>
-<p>{escape(sensitivity_text)}</p>
-<p>Sternberg encontrou 37,9 ms por dígito no experimento de 1966. A referência é descritiva, dadas as diferenças de procedimento e o tamanho atual da amostra. <a href="https://doi.org/10.1126/science.153.3736.652">Artigo original</a></p>
-<h2>Condições observadas na coleta</h2>
-{groups_html}
-<h2>Controle de qualidade</h2>
-<p>Dos {rt_rows} ensaios das sessões selecionadas, {rt_used} têm um tempo elegível para análise. O arquivo mantém o tempo original, o tempo usado e o motivo da exclusão. <a href="tempos-de-reacao.csv">CSV de tempos de reação</a></p>
-{exclusions_html}
-{trial_html}
+<p>{escape(note_pilote)}</p>
+<p>Le contraste est calculé pour chaque personne. Les intervalles utilisent la distribution t de Student.</p>
+<h2>Temps de réaction par longueur</h2>
+<figure><img alt="Moyenne des temps médians des réponses correctes selon la longueur de la série" src="data:image/png;base64,{image_contraste}"></figure>
+{tableau_details}
+<h2>Comparaison avec Sternberg</h2>
+<p>Nous calculons par personne le temps moyen des réponses correctes pour chaque longueur et condition.
+Nous ajustons des droites par moindres carrés, puis calculons la moyenne des pentes individuelles.
+Le modèle combiné pondère à parts égales les conditions cible présente et cible absente.</p>
+<figure><img alt="Temps moyens avec cible présente et absente, et droite ajustée aux conditions combinées" src="data:image/png;base64,{image_cibles}"></figure>
+{tableau_sternberg}
+<p>Chaque ajustement exige au moins un temps valide pour chaque combinaison de longueur et de condition.
+L’ajustement de deux à six chiffres mesure l’influence des séries d’un seul chiffre.</p>
+<p>L’ordonnée à l’origine est le temps prédit pour une série de longueur nulle. Cette extrapolation regroupe les composantes constantes du modèle.</p>
+<p>{escape(texte_sensibilite)}</p>
+<p>Dans son expérience de 1966, Sternberg a estimé une pente de 37,9 ms par chiffre.
+Cette comparaison est descriptive compte tenu des différences de procédure et de l’effectif actuel.
+<a href="https://doi.org/10.1126/science.153.3736.652">Article original</a></p>
+<h2>Conditions de collecte</h2>
+{tableau_groupes}
+<h2>Contrôle de la qualité</h2>
+<p>Sur {total_essais} essais des sessions sélectionnées, {temps_retenus} ont un temps de réaction admissible.
+Le fichier conserve le temps d’origine, le temps retenu et le motif d’exclusion.
+<a href="tempos-de-reacao.csv">CSV des temps de réaction</a></p>
+{tableau_exclusions}
+{tableau_essais}
 </main></body></html>"""
-    write_atomic(output / "painel.html", html.encode("utf-8"))
-    delta, ci = statistics(digits)
-    combined, combined_ci = statistics(digits + extra)
+    ecrire_atomiquement(dossier_sortie / "painel.html", html.encode("utf-8"))
+    delta, ic = statistique_contraste(chiffres)
+    echantillon_comparaison = sensibilite if libelle_sensibilite else chiffres
+    contraste_comparaison, ic_comparaison = statistique_contraste(echantillon_comparaison)
     print(json.dumps({
-        "study_files": len(files), "primary_n": len(digits), "primary_delta_ms": delta, "primary_ci_ms": ci,
-        "pilot_included": bool(extra), "pilot_status": pilot_note, "sensitivity_n": len(digits + extra),
-        "sensitivity_delta_ms": combined, "sensitivity_ci_ms": combined_ci,
-        "rt_rows": rt_rows, "rt_used": rt_used, "sternberg_n": len(models),
-        "sternberg_pooled_slope": pooled_slope, "sternberg_pooled_ci": pooled_ci,
-        "sternberg_present_slope": mean(profile.present_fit.slope for profile in models) if models else None,
-        "sternberg_absent_slope": mean(profile.absent_fit.slope for profile in models) if models else None,
-        "sternberg_absent_minus_present": difference, "sternberg_difference_ci": difference_ci,
-        "sternberg_2_6_n": len(without_one), "sternberg_difference_2_6": difference_2_6,
-        "sternberg_difference_2_6_ci": difference_2_6_ci,
-        "sternberg_median_slope": median_slope,
-        "sternberg_leave_one_out": [min(leave_one_out), max(leave_one_out)] if leave_one_out else None,
-        "session_exclusions": sum(exclusions.values()), "panel": str((output / "painel.html").resolve()),
+        "study_files": len(fichiers), "primary_n": len(chiffres), "primary_delta_ms": delta, "primary_ci_ms": ic,
+        "pilot_included": bool(pilote_sensibilite or pilotes_integres), "promoted_pilots": pilotes_integres,
+        "pilot_status": note_pilote, "sensitivity_n": len(echantillon_comparaison),
+        "sensitivity_delta_ms": contraste_comparaison, "sensitivity_ci_ms": ic_comparaison,
+        "rt_rows": total_essais, "rt_used": temps_retenus, "sternberg_n": len(modeles),
+        "sternberg_pooled_slope": pente_combinee, "sternberg_pooled_ci": ic_combine,
+        "sternberg_present_slope": mean(profil.ajustement_presente.slope for profil in modeles) if modeles else None,
+        "sternberg_absent_slope": mean(profil.ajustement_absente.slope for profil in modeles) if modeles else None,
+        "sternberg_absent_minus_present": difference, "sternberg_difference_ci": ic_difference,
+        "sternberg_2_6_n": len(sans_un_chiffre), "sternberg_difference_2_6": difference_deux_a_six,
+        "sternberg_difference_2_6_ci": ic_difference_deux_a_six,
+        "sternberg_median_slope": pente_mediane,
+        "sternberg_leave_one_out": [min(retrait_un_par_un), max(retrait_un_par_un)] if retrait_un_par_un else None,
+        "session_exclusions": sum(exclusions.values()), "panel": str((dossier_sortie / "painel.html").resolve()),
     }))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Met à jour le rapport privé de la collecte Sternberg.")
-    parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
-    options = parser.parse_args()
-    config = options.data_dir / ".analysis-local.json"
-    settings = json.loads(config.read_text(encoding="utf-8-sig")) if config.exists() else {}
-    render(options.data_dir, settings.get("pilot_session"))
+    analyseur = argparse.ArgumentParser(description="Met à jour le rapport privé de la collecte Sternberg.")
+    analyseur.add_argument("--dossier-donnees", "--data-dir", type=Path, default=RACINE / "data")
+    options = analyseur.parse_args()
+    configuration = options.dossier_donnees / ".analysis-local.json"
+    parametres = json.loads(configuration.read_text(encoding="utf-8-sig")) if configuration.exists() else {}
+    identifiant_pilote_integre = parametres.get("promoted_pilot_session")
+    actualiser_analyse(
+        options.dossier_donnees,
+        identifiant_pilote_integre or parametres.get("pilot_session"),
+        integrer_pilote=bool(identifiant_pilote_integre),
+    )
