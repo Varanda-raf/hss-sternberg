@@ -2,6 +2,8 @@
 
 Projet HSS « Approches expérimentales de la cognition », inspiré de la tâche de Sternberg. Nous étudions le temps de reconnaissance selon la longueur de la série. Deux tests séparés permettent d'examiner les performances avec des chiffres et avec des symboles abstraits.
 
+Le rapport présente la méthode, les résultats et leur interprétation. Le notebook permet de reproduire les tableaux et la figure à partir du résumé agrégé. [Rapport GitHub Pages](https://varanda-raf.github.io/hss-sternberg/rapport.html) · [Notebook Jupyter](analyse/rapport.ipynb)
+
 ## Lancer ou partager le test
 
 - [Démonstration avec export manuel](https://varanda-raf.github.io/hss-sternberg/) sur téléphone ou ordinateur.
@@ -42,8 +44,6 @@ Joindre le lien d’invitation `study` à ce message.
 ## Gestion des données et rapport
 
 Répondre aux demandes de retrait reçues dans la conversation privée d’invitation. Après vérification du participant, la commande `./collecte/effacer-session.ps1 -SessionId <identifiant>` efface une session du collecteur et les copies rapatriées dans le projet. Le responsable efface les fichiers individuels et les identifiants au plus tard 30 jours après la remise du rapport. À la clôture, vérifier aussi les copies de travail.
-
-Le [notebook Jupyter](analyse/rapport.ipynb) et le [rapport GitHub Pages](https://varanda-raf.github.io/hss-sternberg/rapport.html) présentent l’objectif, la méthode, les effectifs, les exclusions et les résultats agrégés de la collecte de chiffres.
 
 Pour mettre à jour l’analyse sur le poste du responsable, installer les dépendances avec `python -m pip install -r analyse/requirements.txt` (Python 3.11 ou ultérieur), puis lancer `./analyse/atualizar.ps1` dans PowerShell 7. Le tableau de bord en français et le résumé agrégé sont générés dans `data/analise/`. Le [plan d’analyse](analyse/plan.md) décrit le traitement de la session pilote.
 

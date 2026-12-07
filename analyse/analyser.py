@@ -370,7 +370,7 @@ def ecrire_atomiquement(chemin, donnees):
         temporaire.unlink(missing_ok=True)
 
 
-def resume_rapport(fichiers, chiffres, modeles, exclusions, date):
+def resume_rapport(fichiers, retenues, chiffres, modeles, exclusions, date):
     def estimer(valeurs):
         if len(valeurs) < 3:
             return None
@@ -383,6 +383,11 @@ def resume_rapport(fichiers, chiffres, modeles, exclusions, date):
         "excluded_sessions": sum(exclusions.values()),
         "participants": len(chiffres),
         "promoted_pilots": sum(session.phase == "pilot" for session in chiffres),
+        "population": {
+            "effectif_total": len(retenues),
+            "symboles_abstraits": len(retenues) - len(chiffres),
+            "uniquement_a_distance": bool(retenues) and all(session.mode == "distance" for session in retenues),
+        },
         "fit_participants": len(modeles),
         "contrast": estimer([session.contraste for session in chiffres]),
         "quality": None,
@@ -489,7 +494,7 @@ def actualiser_analyse(donnees, identifiant_pilote, *, integrer_pilote=False):
     ecrire_atomiquement(dossier_sortie / "curva-sternberg.png", graphique_cibles)
     image_cibles = base64.b64encode(graphique_cibles).decode("ascii")
     maintenant = datetime.now(ZoneInfo("Europe/Paris"))
-    resume = resume_rapport(fichiers, chiffres, modeles, exclusions, maintenant.date().isoformat())
+    resume = resume_rapport(fichiers, retenues, chiffres, modeles, exclusions, maintenant.date().isoformat())
     ecrire_atomiquement(dossier_sortie / "resume-rapport.json", json.dumps(resume, indent=2, allow_nan=False).encode("utf-8"))
     actualisation = maintenant.strftime("%d/%m/%Y à %H:%M")
     html = f"""<!doctype html>

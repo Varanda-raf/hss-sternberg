@@ -26,6 +26,8 @@ METHODE = (
     "Le contraste principal soustrait, pour chaque personne, la médiane à deux "
     "chiffres de la médiane à six chiffres. Il faut trois temps valides au minimum "
     "à chacune de ces deux longueurs.",
+    "Pour une même adresse e-mail, nous retenons la première session admissible "
+    "de la collecte régulière. La session pilote intégrée suit les mêmes critères.",
     "L’analyse exploratoire ajuste des droites aux moyennes de chaque personne sur "
     "les longueurs 1 à 6, séparément par condition de cible. Elle utilise les "
     "personnes ayant au moins un temps valide par longueur et par condition. "
@@ -39,7 +41,6 @@ COMPARAISON_HISTORIQUE = (
 )
 PERIMETRE = (
     "Ce rapport porte sur les sessions chiffres retenues pour l’analyse principale. "
-    "Les estimations sont affichées à partir de trois personnes par analyse. "
     "L’objectif de recrutement est de dix personnes admissibles."
 )
 
@@ -69,6 +70,12 @@ def construire_resultats_html(resume):
         f"{resume['study_sessions']} sessions reçues dans la collecte régulière et "
         f"{resume['excluded_sessions']} écartées, tous stimuli confondus.</p>"
     )
+    population = resume.get("population")
+    if population:
+        introduction += (
+            f"<p>La collecte a retenu <strong>{population['effectif_total']}</strong> personnes au total, "
+            f"dont {population['symboles_abstraits']} ont choisi les symboles abstraits.</p>"
+        )
     if resume.get("promoted_pilots"):
         introduction += (
             "<p>L’analyse principale inclut une session pilote sur les chiffres, "
@@ -98,12 +105,9 @@ def construire_resultats_html(resume):
     note_qualite = (
         f"<p>Sur {qualite['trials']} essais de test, {qualite['valid_correct']} temps "
         f"corrects ont été retenus, avec {qualite['incorrect']} réponses incorrectes, "
-        f"{qualite['timeouts']} omissions et {qualite['other_exclusions']} autres exclusions.</p>"
+        f"{qualite['timeouts']} omissions et {qualite['other_exclusions']} essais écartés pour d’autres motifs.</p>"
     ) if qualite else ""
-    incertitude = ""
-    if contraste and contraste["ci"][0] <= 0 <= contraste["ci"][1]:
-        incertitude = "<p>L’intervalle du contraste principal inclut zéro.</p>"
-    return introduction + tableau + note_qualite + incertitude
+    return introduction + tableau + note_qualite
 
 
 def construire_courbe_png(resume):
@@ -134,7 +138,41 @@ def construire_courbe_png(resume):
     return tampon.getvalue()
 
 
-def carnet(resume, tableau, graphique):
+def construire_conclusion_html(resume):
+    contraste = resume["contrast"]
+    if contraste is None:
+        return "<p>L’effectif actuel est insuffisant pour interpréter le contraste principal.</p>"
+
+    borne_basse, borne_haute = contraste["ci"]
+    if borne_basse > 0:
+        texte = "<p>Le contraste principal indique un temps de réaction plus long à six chiffres qu’à deux.</p>"
+    elif borne_haute < 0:
+        texte = "<p>Le contraste principal indique un temps de réaction plus court à six chiffres qu’à deux.</p>"
+    else:
+        texte = (
+            "<p>L’intervalle de confiance du contraste principal couvre zéro. La précision de l’estimation "
+            "reste insuffisante pour établir une différence de temps de réaction entre deux et six chiffres.</p>"
+        )
+
+    pentes = resume["slopes"]
+    if pentes and pentes["combined"]["ci"][0] > 0:
+        texte += (
+            "<p>Sur les six longueurs, l’ajustement exploratoire indique que le temps de réaction "
+            "augmente avec le nombre de chiffres. Le protocole web permet de comparer cette tendance "
+            "à celle de Sternberg sur le plan descriptif.</p>"
+        )
+    if pentes and pentes["difference"]["ci"][0] <= 0 <= pentes["difference"]["ci"][1]:
+        texte += "<p>L’estimation de l’écart de pente entre cible absente et cible présente reste imprécise.</p>"
+
+    population = resume.get("population", {})
+    if population.get("uniquement_a_distance"):
+        texte += "<p>Les résultats portent sur des passations à distance.</p>"
+    if population.get("symboles_abstraits"):
+        texte += "<p>Les participants choisissaient leurs stimuli, ce qui limite la comparaison entre chiffres et symboles.</p>"
+    return texte
+
+
+def carnet(resume, tableau, graphique, conclusion):
     def cellule_markdown(identifiant, source):
         return {"cell_type": "markdown", "id": identifiant, "metadata": {}, "source": source.splitlines(keepends=True)}
 
@@ -167,7 +205,12 @@ resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local el
              + "\ngraphique = construire_courbe_png(resume)\nImage(data=graphique) if graphique else None\n",
              3, {"image/png": base64.b64encode(graphique).decode("ascii")} if graphique else None),
         cellule_markdown("reference", f"## Comparaison historique\n\n{COMPARAISON_HISTORIQUE} "
-                 f"[Sternberg, 1966, figure 1]({ARTICLE})\n\n"
+                 f"[Sternberg, 1966, figure 1]({ARTICLE})"),
+        cellule_markdown("conclusion", "## Conclusion"),
+        cellule_code("interpretation", "from IPython.display import HTML\n\n"
+             + inspect.getsource(construire_conclusion_html)
+             + "\nHTML(construire_conclusion_html(resume))\n", 4, {"text/html": conclusion}),
+        cellule_markdown("reproductibilite", "## Reproductibilité\n\n"
                  "Les données individuelles restent dans l’espace de travail privé. "
                  "[Plan d’analyse](plan.md) · [Rapport GitHub Pages]"
                  "(https://varanda-raf.github.io/hss-sternberg/rapport.html)"),
@@ -181,7 +224,7 @@ resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local el
     }
 
 
-def construire_page(tableau, graphique):
+def construire_page(tableau, graphique, conclusion):
     figure = (
         "<figure><img alt='Temps de réaction par nombre de chiffres et présence de la cible' "
         f"src='data:image/png;base64,{base64.b64encode(graphique).decode('ascii')}'>"
@@ -224,6 +267,8 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 {methode}
 <h2>Comparaison historique</h2>
 <p>{COMPARAISON_HISTORIQUE} <a href="{ARTICLE}">Sternberg, 1966, figure 1</a></p>
+<h2>Conclusion</h2>
+{conclusion}
 <h2>Reproductibilité</h2>
 <p>Le notebook contient le résumé agrégé utilisé pour ces résultats. Les données individuelles restent dans l’espace de travail privé.</p>
 <p><a href="{DEPOT}/blob/main/analyse/rapport.ipynb">Notebook Jupyter</a> ·
@@ -241,9 +286,10 @@ def exporter_rapport():
     resume = json.loads(source.read_text(encoding="utf-8"))
     tableau = construire_resultats_html(resume)
     graphique = construire_courbe_png(resume)
-    document = json.dumps(carnet(resume, tableau, graphique), indent=1, ensure_ascii=False, allow_nan=False)
+    conclusion = construire_conclusion_html(resume)
+    document = json.dumps(carnet(resume, tableau, graphique, conclusion), indent=1, ensure_ascii=False, allow_nan=False)
     ecrire_atomiquement(RACINE / "analyse" / "rapport.ipynb", (document + "\n").encode("utf-8"))
-    ecrire_atomiquement(RACINE / "docs" / "rapport.html", construire_page(tableau, graphique).encode("utf-8"))
+    ecrire_atomiquement(RACINE / "docs" / "rapport.html", construire_page(tableau, graphique, conclusion).encode("utf-8"))
 
 
 if __name__ == "__main__":
