@@ -5,6 +5,7 @@ import inspect
 import json
 from pathlib import Path
 
+import figures
 from analyser import RACINE, ecrire_atomiquement
 
 
@@ -42,6 +43,11 @@ COMPARAISON_HISTORIQUE = (
 PERIMETRE = (
     "Ce rapport porte sur les sessions chiffres retenues pour l’analyse principale. "
     "L’objectif de recrutement est de dix personnes admissibles."
+)
+NOTE_FIGURES = (
+    "Les estimations sont affichées lorsqu’au moins trois personnes contribuent. "
+    "Chaque personne a le même poids dans la moyenne de sa condition. "
+    "Les intervalles des analyses exploratoires sont présentés sans correction pour comparaisons multiples."
 )
 
 
@@ -172,7 +178,7 @@ def construire_conclusion_html(resume):
     return texte
 
 
-def carnet(resume, tableau, graphique, conclusion):
+def carnet(resume, tableau, graphique, conclusion, graphiques):
     def cellule_markdown(identifiant, source):
         return {"cell_type": "markdown", "id": identifiant, "metadata": {}, "source": source.splitlines(keepends=True)}
 
@@ -204,12 +210,34 @@ resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local el
         cellule_code("courbe", "from IPython.display import Image\n\n" + inspect.getsource(construire_courbe_png)
              + "\ngraphique = construire_courbe_png(resume)\nImage(data=graphique) if graphique else None\n",
              3, {"image/png": base64.b64encode(graphique).decode("ascii")} if graphique else None),
+    ]
+    numero = 4
+    if graphiques:
+        cellules.append(cellule_markdown("analyses-complementaires", f"## Analyses complémentaires\n\n{NOTE_FIGURES}"))
+        definitions = cellule_code(
+            "traces-complementaires",
+            inspect.getsource(figures) + "\ngraphiques = construire_figures_complementaires(resume)\n",
+            numero,
+        )
+        definitions["metadata"] = {"jupyter": {"source_hidden": True}}
+        cellules.append(definitions)
+        numero += 1
+        for identifiant, titre, legende in figures.FIGURES:
+            cellules.append(cellule_markdown(f"titre-{identifiant}", f"### {titre}\n\n{legende}"))
+            cellules.append(cellule_code(
+                f"figure-{identifiant}",
+                f"image = graphiques.get({identifiant!r})\nImage(data=image) if image else None\n",
+                numero,
+                {"image/png": base64.b64encode(graphiques[identifiant]).decode("ascii")},
+            ))
+            numero += 1
+    cellules += [
         cellule_markdown("reference", f"## Comparaison historique\n\n{COMPARAISON_HISTORIQUE} "
                  f"[Sternberg, 1966, figure 1]({ARTICLE})"),
         cellule_markdown("conclusion", "## Conclusion"),
         cellule_code("interpretation", "from IPython.display import HTML\n\n"
              + inspect.getsource(construire_conclusion_html)
-             + "\nHTML(construire_conclusion_html(resume))\n", 4, {"text/html": conclusion}),
+             + "\nHTML(construire_conclusion_html(resume))\n", numero, {"text/html": conclusion}),
         cellule_markdown("reproductibilite", "## Reproductibilité\n\n"
                  "Les données individuelles restent dans l’espace de travail privé. "
                  "[Plan d’analyse](plan.md) · [Rapport GitHub Pages]"
@@ -224,12 +252,22 @@ resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local el
     }
 
 
-def construire_page(tableau, graphique, conclusion):
+def construire_page(tableau, graphique, conclusion, graphiques):
     figure = (
         "<figure><img alt='Temps de réaction par nombre de chiffres et présence de la cible' "
         f"src='data:image/png;base64,{base64.b64encode(graphique).decode('ascii')}'>"
         "<figcaption>Moyenne des temps par condition et ajustement linéaire combiné.</figcaption></figure>"
     ) if graphique else ""
+    complement = ""
+    if graphiques:
+        contenu = "\n".join(
+            f"<figure id='figure-{identifiant}'><h3>{titre}</h3>"
+            f"<img alt='{titre}' loading='lazy' src='data:image/png;base64,"
+            f"{base64.b64encode(graphiques[identifiant]).decode('ascii')}'>"
+            f"<figcaption>{legende}</figcaption></figure>"
+            for identifiant, titre, legende in figures.FIGURES
+        )
+        complement = f"<h2>Analyses complémentaires</h2>\n<p>{NOTE_FIGURES}</p>\n{contenu}"
     methode = "\n".join(f"<p>{paragraph}</p>" for paragraph in METHODE)
     return f"""<!doctype html>
 <html lang="fr">
@@ -265,6 +303,7 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 <p>{PERIMETRE}</p>
 <h2>Méthode</h2>
 {methode}
+{complement}
 <h2>Comparaison historique</h2>
 <p>{COMPARAISON_HISTORIQUE} <a href="{ARTICLE}">Sternberg, 1966, figure 1</a></p>
 <h2>Conclusion</h2>
@@ -287,9 +326,16 @@ def exporter_rapport():
     tableau = construire_resultats_html(resume)
     graphique = construire_courbe_png(resume)
     conclusion = construire_conclusion_html(resume)
-    document = json.dumps(carnet(resume, tableau, graphique, conclusion), indent=1, ensure_ascii=False, allow_nan=False)
+    graphiques = figures.construire_figures_complementaires(resume)
+    document = json.dumps(
+        carnet(resume, tableau, graphique, conclusion, graphiques),
+        indent=1, ensure_ascii=False, allow_nan=False,
+    )
     ecrire_atomiquement(RACINE / "analyse" / "rapport.ipynb", (document + "\n").encode("utf-8"))
-    ecrire_atomiquement(RACINE / "docs" / "rapport.html", construire_page(tableau, graphique, conclusion).encode("utf-8"))
+    ecrire_atomiquement(
+        RACINE / "docs" / "rapport.html",
+        construire_page(tableau, graphique, conclusion, graphiques).encode("utf-8"),
+    )
 
 
 if __name__ == "__main__":

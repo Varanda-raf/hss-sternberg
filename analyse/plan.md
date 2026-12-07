@@ -30,6 +30,14 @@ Pour les sessions chiffres retenues dans la collecte principale, calculer par pe
 
 Rapporter les pentes et les intercepts moyens, ainsi que l’intervalle de confiance à 95 % de la pente moyenne et de la différence appariée de pentes (cible absente moins cible présente). Comme vérifications de sensibilité, utiliser les médianes à la place des moyennes par cellule et recalculer la pente en retirant successivement chaque personne.
 
+## Figures complémentaires
+
+Pour la position sérielle, retrouver le rang de la cible dans la série présentée, parmi les essais corrects avec cible présente. Calculer par personne le temps médian à chaque position, puis présenter la moyenne de ces médianes pour chaque longueur. Le contraste entre dernière et première positions est calculé pour les personnes ayant au moins un temps valide aux deux positions de la même longueur. La position influence aussi le délai depuis la présentation de l’élément. [Sternberg, 1969, fig. 5](https://web.stanford.edu/class/psych205/papers/Sternberg-1969.pdf#page=9)
+
+Décrire le temps médian et l’exactitude des deux groupes de stimuli par longueur. Refaire la comparaison parmi les personnes qui ont utilisé exclusivement la souris lors des essais corrects dont le temps est valide. Pour les chiffres, calculer les taux de cibles manquées et de fausses alarmes sur les essais admissibles de leurs conditions respectives. Rapporter les omissions sur les deux conditions réunies.
+
+Afficher les intervalles de confiance à 95 % du contraste apparié **6 − 2** et des pentes par condition. Compter séparément les réponses correctes avec un temps valide, les erreurs, les omissions et les motifs d’exclusion du temps. Les figures publiques agrègent les estimations dès que trois personnes contribuent.
+
 Le fichier privé `data/analise/tempos-de-reacao.csv` conserve les essais de test des sessions sélectionnées, le temps brut, le temps retenu et le statut du nettoyage. La colonne `session_type` indique l’origine de la session. La colonne `analysis_group` indique si la session est retenue pour le groupe principal (`main`) ou uniquement pour l’analyse de sensibilité (`sensitivity`).
 
 ## CSV des sessions

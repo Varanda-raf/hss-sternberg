@@ -44,6 +44,8 @@ class TempsEssai:
     temps_origine_ms: str
     temps_retenu_ms: float | None
     statut: str
+    position_cible: int | None
+    mode_saisie: str
 
 
 @dataclass
@@ -151,9 +153,16 @@ def evaluer_session(chemin, phase, identites, essais_ecartes):
             reponses[longueur].append(statut == "included")
         if temps_ms is not None:
             temps_corrects[longueur].append(temps_ms)
+        cible = ligne.get("target_present", "")
+        sequence = (ligne.get("sequence") or "").split()
+        symbole = ligne.get("probe")
+        position = None
+        if cible == "true" and len(sequence) == longueur and sequence.count(symbole) == 1:
+            position = sequence.index(symbole) + 1
         essais_traites.append(TempsEssai(
-            ligne.get("trial", ""), longueur, ligne.get("target_present", ""), ligne["response"],
+            ligne.get("trial", ""), longueur, cible, ligne["response"],
             exacte, ligne["focus_lost"] == "true", ligne.get("rt_ms") or "", temps_ms, statut,
+            position, ligne.get("response_input") or "",
         ))
 
     if any(len(temps_corrects[longueur]) < 3 for longueur in (2, 6)):
@@ -370,12 +379,144 @@ def ecrire_atomiquement(chemin, donnees):
         temporaire.unlink(missing_ok=True)
 
 
-def resume_rapport(fichiers, retenues, chiffres, modeles, exclusions, date):
-    def estimer(valeurs):
-        if len(valeurs) < 3:
-            return None
-        moyenne, intervalle = moyenne_et_ic(valeurs)
-        return {"value": round(moyenne, 1), "ci": [round(borne, 1) for borne in intervalle]}
+def estimer(valeurs):
+    if len(valeurs) < 3:
+        return None
+    moyenne, intervalle = moyenne_et_ic(valeurs)
+    return {"value": round(moyenne, 1), "ci": [round(borne, 1) for borne in intervalle]}
+
+
+def point_courbe(abscisse, valeurs, *, pourcentage=False):
+    if pourcentage:
+        estimation = {"value": round(100 * mean(valeurs), 1)} if len(valeurs) >= 3 else None
+    else:
+        estimation = estimer(valeurs)
+    return {"x": abscisse, "n": len(valeurs), "estimation": estimation}
+
+
+def resumer_positions(chiffres):
+    positions = defaultdict(list)
+    differences = defaultdict(list)
+    for session in chiffres:
+        cellules = defaultdict(list)
+        for essai in session.essais:
+            if essai.longueur >= 2 and essai.position_cible is not None and essai.temps_retenu_ms is not None:
+                cellules[essai.longueur, essai.position_cible].append(essai.temps_retenu_ms)
+        for cellule, temps in cellules.items():
+            positions[cellule].append(median(temps))
+        for longueur in LONGUEURS[1:]:
+            debut = cellules.get((longueur, 1))
+            fin = cellules.get((longueur, longueur))
+            if debut and fin:
+                differences[longueur].append(median(fin) - median(debut))
+    courbes = [
+        {"longueur": longueur, "positions": [
+            point_courbe(position, positions[longueur, position])
+            for position in range(1, longueur + 1)
+        ]}
+        for longueur in LONGUEURS[1:]
+    ]
+    return courbes, [point_courbe(longueur, differences[longueur]) for longueur in LONGUEURS[1:]]
+
+
+def resumer_stimuli(retenues):
+    toutes = {stimulus: [session for session in retenues if session.stimulus == stimulus] for stimulus in STIMULI}
+    souris = {
+        stimulus: [
+            session for session in sessions
+            if {essai.mode_saisie for essai in session.essais if essai.temps_retenu_ms is not None} == {"mouse"}
+        ]
+        for stimulus, sessions in toutes.items()
+    }
+    return {
+        modalite: {
+            stimulus: {
+                "n": len(sessions),
+                "temps": [point_courbe(longueur, temps) for longueur, temps, _ in par_longueur(sessions)],
+                "exactitude": [
+                    point_courbe(longueur, taux, pourcentage=True) for longueur, _, taux in par_longueur(sessions)
+                ],
+            }
+            for stimulus, sessions in groupes.items()
+        }
+        for modalite, groupes in (("toutes", toutes), ("souris", souris))
+    }
+
+
+def resumer_reponses(chiffres):
+    taux = defaultdict(list)
+    for session in chiffres:
+        cellules = defaultdict(Counter)
+        for essai in session.essais:
+            if essai.statut in {"included", "incorrect", "timeout"} and essai.cible in {"true", "false"}:
+                cellules[essai.longueur, essai.cible][essai.statut] += 1
+        for longueur in LONGUEURS:
+            presents = cellules[longueur, "true"]
+            absents = cellules[longueur, "false"]
+            n_presents = sum(presents.values())
+            n_absents = sum(absents.values())
+            if n_presents:
+                taux["correctes_present", longueur].append(presents["included"] / n_presents)
+                taux["faux_negatifs", longueur].append(presents["incorrect"] / n_presents)
+            if n_absents:
+                taux["correctes_absent", longueur].append(absents["included"] / n_absents)
+                taux["faux_positifs", longueur].append(absents["incorrect"] / n_absents)
+            if n_presents + n_absents:
+                taux["omissions", longueur].append((presents["timeout"] + absents["timeout"]) / (n_presents + n_absents))
+    return {
+        mesure: [point_courbe(longueur, taux[mesure, longueur], pourcentage=True) for longueur in LONGUEURS]
+        for mesure in ("correctes_present", "correctes_absent", "faux_negatifs", "faux_positifs", "omissions")
+    }
+
+
+def resumer_pentes(modeles, sans_un_chiffre):
+    return [
+        {
+            "plage": plage,
+            "n": len(profils),
+            "presente": estimer([profil.ajustement_presente.slope for profil in profils]),
+            "absente": estimer([profil.ajustement_absente.slope for profil in profils]),
+            "difference": estimer([
+                profil.ajustement_absente.slope - profil.ajustement_presente.slope for profil in profils
+            ]),
+        }
+        for plage, profils in (("1 à 6", modeles), ("2 à 6", sans_un_chiffre))
+    ]
+
+
+def resumer_qualite(retenues):
+    groupes = {}
+    for stimulus in STIMULI:
+        sessions = [session for session in retenues if session.stimulus == stimulus]
+        if len(sessions) < 3:
+            continue
+        statuts = Counter(essai.statut for session in sessions for essai in session.essais)
+        groupes[stimulus] = {
+            "n": len(sessions),
+            "total": sum(statuts.values()),
+            "corrects": statuts["included"],
+            "erreurs": statuts["incorrect"],
+            "omissions": statuts["timeout"],
+            "perte_focus": statuts["focus_lost"],
+            "temps_invalide": sum(statuts[motif] for motif in ("invalid_rt", "out_of_range", "too_fast")),
+        }
+    return groupes
+
+
+def resumer_figures(retenues, chiffres, modeles, sans_un_chiffre, contraste):
+    positions, debut_fin = resumer_positions(chiffres)
+    return {
+        "positions": positions,
+        "debut_fin": debut_fin,
+        "stimuli": resumer_stimuli(retenues),
+        "exactitude": resumer_reponses(chiffres),
+        "contraste": {"n": len(chiffres), "estimation": contraste},
+        "pentes": resumer_pentes(modeles, sans_un_chiffre),
+        "qualite": resumer_qualite(retenues),
+    }
+
+
+def resume_rapport(fichiers, retenues, chiffres, modeles, sans_un_chiffre, exclusions, date):
 
     resume = {
         "date": date,
@@ -394,6 +535,9 @@ def resume_rapport(fichiers, retenues, chiffres, modeles, exclusions, date):
         "slopes": None,
         "curve": [],
     }
+    resume["figures_complementaires"] = resumer_figures(
+        retenues, chiffres, modeles, sans_un_chiffre, resume["contrast"],
+    )
     if len(chiffres) >= 3:
         effectifs = Counter(essai.statut for session in chiffres for essai in session.essais)
         resume["quality"] = {
@@ -494,7 +638,7 @@ def actualiser_analyse(donnees, identifiant_pilote, *, integrer_pilote=False):
     ecrire_atomiquement(dossier_sortie / "curva-sternberg.png", graphique_cibles)
     image_cibles = base64.b64encode(graphique_cibles).decode("ascii")
     maintenant = datetime.now(ZoneInfo("Europe/Paris"))
-    resume = resume_rapport(fichiers, retenues, chiffres, modeles, exclusions, maintenant.date().isoformat())
+    resume = resume_rapport(fichiers, retenues, chiffres, modeles, sans_un_chiffre, exclusions, maintenant.date().isoformat())
     ecrire_atomiquement(dossier_sortie / "resume-rapport.json", json.dumps(resume, indent=2, allow_nan=False).encode("utf-8"))
     actualisation = maintenant.strftime("%d/%m/%Y à %H:%M")
     html = f"""<!doctype html>
