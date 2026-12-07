@@ -1,5 +1,7 @@
 """Exporter un rapport reproductible à partir des résultats agrégés de Sternberg."""
 
+import argparse
+import ast
 import base64
 import inspect
 import json
@@ -76,6 +78,16 @@ def construire_resultats_html(resume):
         f"{resume['study_sessions']} sessions reçues dans la collecte régulière et "
         f"{resume['excluded_sessions']} écartées, tous stimuli confondus.</p>"
     )
+    suivi = resume.get("suivi_effectifs")
+    if suivi:
+        date_suivi = date.fromisoformat(suivi["date"]).strftime("%d/%m/%Y")
+        introduction = (
+            f"<p id='suivi-collecte'><strong>Effectifs au {escape(date_suivi)}</strong>. "
+            f"{suivi['total']} personnes admissibles, dont <strong>{suivi['chiffres']} avec des chiffres</strong> "
+            f"et {suivi['symboles']} avec des symboles abstraits.</p>"
+            "<p>Les estimations et graphiques ci-dessous décrivent la cohorte de la dernière analyse publiée.</p>"
+            + introduction
+        )
     population = resume.get("population")
     if population:
         introduction += (
@@ -178,7 +190,7 @@ def construire_conclusion_html(resume):
     return texte
 
 
-def carnet(resume, tableau, graphique, conclusion, graphiques):
+def carnet(resume, tableau, graphique, conclusion, graphiques, titre):
     def cellule_markdown(identifiant, source):
         return {"cell_type": "markdown", "id": identifiant, "metadata": {}, "source": source.splitlines(keepends=True)}
 
@@ -198,11 +210,11 @@ chemin_local = next((p for p in (chemin, Path("..") / chemin) if p.is_file()), N
 resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local else resume_publie
 """
     cellules = [
-        cellule_markdown("objectif", f"# {TITRE}\n\n## Objectif\n\n{OBJECTIF}"),
+        cellule_markdown("objectif", f"# {titre}\n\n## Objectif\n\n{OBJECTIF}"),
         cellule_markdown("methode", "## Méthode\n\n" + "\n\n".join(METHODE) + "\n\n" + PERIMETRE),
         cellule_markdown("source", "## Données agrégées\n\n"
                  "La cellule charge le dernier résumé local produit par l’analyse s’il est disponible. "
-                 "Le résumé inclus dans le notebook permet de reproduire la version publiée."),
+                 "Le résumé inclus dans le notebook permet de reproduire les résultats affichés."),
         cellule_code("charger", chargement, 1),
         cellule_markdown("resultats", "## Résultats"),
         cellule_code("tableau", "from IPython.display import HTML\n\n" + inspect.getsource(construire_resultats_html)
@@ -252,7 +264,7 @@ resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local el
     }
 
 
-def construire_page(tableau, graphique, conclusion, graphiques):
+def construire_page(tableau, graphique, conclusion, graphiques, titre, chemin_carnet):
     figure = (
         "<figure><img alt='Temps de réaction par nombre de chiffres et présence de la cible' "
         f"src='data:image/png;base64,{base64.b64encode(graphique).decode('ascii')}'>"
@@ -274,7 +286,7 @@ def construire_page(tableau, graphique, conclusion, graphiques):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{TITRE}</title>
+<title>{titre}</title>
 <style>
 body {{ margin: 0; color: #172a26; background: #f5f8f6; font: 1rem/1.6 system-ui, sans-serif; }}
 main {{ max-width: 760px; margin: auto; padding: 2rem 1rem 3rem; }}
@@ -295,7 +307,7 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 </head>
 <body>
 <main>
-<h1>{TITRE}</h1>
+<h1>{titre}</h1>
 <p>{OBJECTIF}</p>
 <h2>Résultats</h2>
 {tableau}
@@ -310,7 +322,7 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 {conclusion}
 <h2>Reproductibilité</h2>
 <p>Le notebook contient le résumé agrégé utilisé pour ces résultats. Les données individuelles restent dans l’espace de travail privé.</p>
-<p><a href="{DEPOT}/blob/main/analyse/rapport.ipynb">Notebook Jupyter</a> ·
+<p><a href="{chemin_carnet}">Notebook Jupyter</a> ·
 <a href="{DEPOT}/blob/main/analyse/plan.md">Plan d’analyse</a></p>
 </main>
 </body>
@@ -318,23 +330,57 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 """
 
 
+def lire_resume_publie(chemin_carnet):
+    document = json.loads(chemin_carnet.read_text(encoding="utf-8"))
+    chargement = next(cellule for cellule in document["cells"] if cellule["id"] == "charger")
+    for instruction in ast.parse("".join(chargement["source"])).body:
+        if isinstance(instruction, ast.Assign) and isinstance(instruction.targets[0], ast.Name):
+            if instruction.targets[0].id == "resume_publie":
+                return json.loads(ast.literal_eval(instruction.value.args[0]))
+    raise ValueError("Le résumé publié est introuvable dans le notebook.")
+
+
 def exporter_rapport():
+    analyseur = argparse.ArgumentParser(description="Exporter le rapport de Sternberg.")
+    modes = analyseur.add_mutually_exclusive_group()
+    modes.add_argument("--prive", action="store_true", help="Enregistrer la version complète dans le dossier privé.")
+    modes.add_argument("--effectifs-seuls", action="store_true", help="Actualiser les effectifs du rapport public.")
+    options = analyseur.parse_args()
     source = RACINE / "data" / "analise" / "resume-rapport.json"
     if not source.is_file():
         raise SystemExit("Exécutez analyse/analyser.py avant d’exporter le rapport.")
     resume = json.loads(source.read_text(encoding="utf-8"))
+    destination_carnet = RACINE / "analyse" / "rapport.ipynb"
+    destination_page = RACINE / "docs" / "rapport.html"
+    titre = TITRE
+    lien_carnet = f"{DEPOT}/blob/main/analyse/rapport.ipynb"
+    if options.prive:
+        destination_carnet = source.parent / "rapport-prive.ipynb"
+        destination_page = source.parent / "rapport-prive.html"
+        titre = f"{TITRE} · Rapport privé"
+        lien_carnet = destination_carnet.name
+    elif options.effectifs_seuls:
+        population = resume["population"]
+        suivi = {
+            "date": resume["date"],
+            "total": population["effectif_total"],
+            "chiffres": resume["participants"],
+            "symboles": population["symboles_abstraits"],
+        }
+        resume = lire_resume_publie(destination_carnet)
+        resume["suivi_effectifs"] = suivi
     tableau = construire_resultats_html(resume)
     graphique = construire_courbe_png(resume)
     conclusion = construire_conclusion_html(resume)
     graphiques = figures.construire_figures_complementaires(resume)
     document = json.dumps(
-        carnet(resume, tableau, graphique, conclusion, graphiques),
+        carnet(resume, tableau, graphique, conclusion, graphiques, titre),
         indent=1, ensure_ascii=False, allow_nan=False,
     )
-    ecrire_atomiquement(RACINE / "analyse" / "rapport.ipynb", (document + "\n").encode("utf-8"))
+    ecrire_atomiquement(destination_carnet, (document + "\n").encode("utf-8"))
     ecrire_atomiquement(
-        RACINE / "docs" / "rapport.html",
-        construire_page(tableau, graphique, conclusion, graphiques).encode("utf-8"),
+        destination_page,
+        construire_page(tableau, graphique, conclusion, graphiques, titre, lien_carnet).encode("utf-8"),
     )
 
 

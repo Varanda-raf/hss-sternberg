@@ -51,6 +51,8 @@ Les scripts et leurs messages sont en français. Les chemins des données locale
 
 Le notebook utilise le résumé local le plus récent lorsque ses cellules sont exécutées depuis le dépôt ou le dossier `analyse/`. Il inclut aussi le résumé de la version publiée, utilisable sur un autre poste avec Jupyter et Matplotlib. Pour préparer une publication, lancer `python analyse/exporter_rapport.py`, relire le notebook et la page, puis publier les deux fichiers générés par Git. Vérifier ce qu’un lecteur pourrait déduire en comparant deux versions publiques successives.
 
+La commande `python analyse/exporter_rapport.py --prive` génère le rapport complet dans `data/analise/`. Pour une mise à jour des effectifs publics entre deux analyses publiées, utiliser `python analyse/exporter_rapport.py --effectifs-seuls`. Cette option lit la cohorte publiée dans le notebook du dépôt et affiche les effectifs actuels à côté des derniers résultats chiffrés.
+
 ## Organisation
 
 - [Protocole](protocole.md) — déroulement des essais, modalités de passation et pilote.
