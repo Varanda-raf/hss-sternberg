@@ -12,13 +12,15 @@ Pour rapprocher le résultat de celui de Sternberg, tracer aussi le temps de ré
 ## Règles d’inclusion arrêtées le 30 novembre 2026
 
 1. Retenir les sessions `study` du protocole 5 avec le statut `complete` et 36 essais `test`. Les deux essais d’entraînement vérifient les consignes. L’unité d’analyse est la personne.
-2. Écarter les essais avec perte de focus et les réponses enregistrées en moins de **150 ms**. Le seuil de 150 ms est un choix méthodologique du projet. Compter les omissions parmi les erreurs pour l’exactitude des essais restants. Pour les médianes, utiliser les réponses correctes dont le temps est compris entre 150 et 4 000 ms.
+2. Écarter les essais avec perte de focus et les réponses enregistrées en moins de **150 ms**. Le seuil de 150 ms est un choix méthodologique du projet. La règle initiale comptait les omissions parmi les erreurs pour l’exactitude. Pour les médianes, utiliser les réponses correctes dont le temps est compris entre 150 et 4 000 ms.
 3. Pour le contraste **6 − 2**, exiger au moins **trois réponses correctes et valides** à chacune de ces deux longueurs. Rapporter le nombre de personnes et d’essais exclus, par motif et par modalité.
 4. Quand un e-mail normalisé correspond à plusieurs sessions admissibles, conserver la première session `study` selon `recebido_em_utc` dans le registre privé. En cas d’égalité, utiliser `session_id` dans l’ordre lexicographique. Une participation pilote laisse la personne admissible à l’étude principale. En cas de retour manuel, rapprocher le `session_id` du participant dans le registre privé avant de compter la session.
 
-## Traitement d’une interruption présumée
+## Révision des règles d’exclusion le 8 décembre 2026
 
-Le 8 décembre 2026, le contrôle de la durée a signalé une session avec des pertes de focus et des omissions. Pour cette session, écarter des analyses de vitesse et d’exactitude les essais avec perte de focus ou omission. Évaluer les autres essais selon les critères d’inclusion. Ce choix a été fait après la collecte. Le fichier privé `data/.analysis-local.json` identifie la session dans `sessions_omissions_ecartees`. Les omissions des autres sessions entrent dans le taux d’erreur.
+Pour toutes les sessions, écarter des analyses de vitesse et d’exactitude les essais avec perte de focus ou omission. Le champ `focus_lost` signale une page masquée ou hors focus au début de l’essai, ou un passage à cet état pendant l’essai. La valeur `timeout` du champ `response` indique l’absence de réponse « Oui » ou « Non » pendant les quatre secondes suivant l’apparition de la cible. Lorsque les deux marques sont présentes, compter une seule exclusion au titre de la perte de focus.
+
+Calculer l’exactitude à partir des réponses explicites dont le temps est admissible. Conserver les omissions et pertes de focus comme catégories distinctes pour le contrôle de la qualité. Cette révision a été décidée après examen de la collecte.
 
 ## Analyse de sensibilité ajoutée le 1er décembre 2026
 
@@ -38,7 +40,7 @@ Rapporter les pentes et les intercepts moyens, ainsi que l’intervalle de confi
 
 Pour la position sérielle, retrouver le rang de la cible dans la série présentée, parmi les essais corrects avec cible présente. Calculer par personne le temps médian à chaque position, puis présenter la moyenne de ces médianes pour chaque longueur. Le contraste entre dernière et première positions est calculé pour les personnes ayant au moins un temps valide aux deux positions de la même longueur. La position influence aussi le délai depuis la présentation de l’élément. [Sternberg, 1969, fig. 5](https://web.stanford.edu/class/psych205/papers/Sternberg-1969.pdf#page=9)
 
-Décrire le temps médian et l’exactitude des deux groupes de stimuli par longueur. Refaire la comparaison parmi les personnes qui ont utilisé exclusivement la souris lors des essais corrects dont le temps est valide. Pour les chiffres, calculer les taux de cibles manquées et de fausses alarmes sur les essais admissibles de leurs conditions respectives. Rapporter les omissions sur les deux conditions réunies.
+Décrire le temps médian et l’exactitude des deux groupes de stimuli par longueur. Refaire la comparaison parmi les personnes qui ont utilisé exclusivement la souris lors des essais corrects dont le temps est valide. Pour les chiffres, calculer les taux de cibles manquées et de fausses alarmes sur les réponses admissibles de leurs conditions respectives.
 
 Afficher les intervalles de confiance à 95 % du contraste apparié **6 − 2** et des pentes par condition. Compter séparément les réponses correctes avec un temps valide, les erreurs, les omissions et les motifs d’exclusion du temps. Les figures publiques agrègent les estimations dès que trois personnes contribuent.
 

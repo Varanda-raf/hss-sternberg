@@ -25,10 +25,18 @@ METHODE = (
     "2 s et un signal de 250 ms, la personne dispose de 4 s pour indiquer si la "
     "cible appartient à la série.",
     "Les temps de réaction sont mesurés à partir de l’apparition de la cible. Nous "
-    "retenons les réponses correctes entre 150 et 4 000 ms, sans perte de focus. "
+    "retenons les réponses correctes entre 150 et 4 000 ms. "
     "Le contraste principal soustrait, pour chaque personne, la médiane à deux "
     "chiffres de la médiane à six chiffres. Il faut trois temps valides au minimum "
     "à chacune de ces deux longueurs.",
+    "Pour chaque essai, le navigateur enregistre une perte de focus (« focus_lost ») si la page "
+    "est masquée ou hors focus au début de l’essai, ou si elle devient masquée ou perd le focus "
+    "avant la réponse. Une omission (« response=timeout ») correspond à l’absence de réponse « Oui » "
+    "ou « Non » dans les quatre secondes suivant l’apparition de la cible.",
+    "Les essais marqués comme perte de focus ou omission sont écartés des analyses de vitesse "
+    "et d’exactitude. Un essai portant les deux marques est compté comme perte de focus dans le contrôle "
+    "de la qualité. L’exactitude est la proportion de réponses correctes parmi les réponses admissibles. "
+    "L’exclusion des omissions pour l’exactitude a été adoptée le 8 décembre 2026 après le contrôle de la collecte.",
     "Pour une même adresse e-mail, nous retenons la première session admissible "
     "de la collecte régulière. La session pilote intégrée suit les mêmes critères.",
     "L’analyse exploratoire ajuste des droites aux moyennes de chaque personne sur "
@@ -78,21 +86,14 @@ def construire_resultats_html(resume):
         f"{resume['study_sessions']} sessions reçues dans la collecte régulière et "
         f"{resume['excluded_sessions']} écartées, tous stimuli confondus.</p>"
     )
-    note_interruption = (
-        "Dans l’analyse actualisée, les essais avec perte de focus ou omission d’une session signalée "
-        "pour interruption présumée sont écartés. Les autres essais de cette session sont analysés "
-        "selon les critères habituels. Les omissions des autres sessions entrent dans le taux d’erreur."
-    )
     suivi = resume.get("suivi_effectifs")
     if suivi:
-        note_suivi = f"<p id='mise-a-jour-interruption'>{note_interruption}</p>" if suivi.get("traitement_interruptions") else ""
         date_suivi = date.fromisoformat(suivi["date"]).strftime("%d/%m/%Y")
         introduction = (
             f"<p id='suivi-collecte'><strong>Effectifs au {escape(date_suivi)}</strong>. "
             f"{suivi['total']} personnes admissibles, dont <strong>{suivi['chiffres']} avec des chiffres</strong> "
             f"et {suivi['symboles']} avec des symboles abstraits.</p>"
             "<p>Les estimations et graphiques ci-dessous décrivent la cohorte de la dernière analyse publiée.</p>"
-            + note_suivi
             + introduction
         )
     population = resume.get("population")
@@ -106,15 +107,6 @@ def construire_resultats_html(resume):
             "<p>L’analyse principale inclut une session pilote sur les chiffres, "
             "admissible selon les mêmes critères et intégrée avec l’accord de la participante.</p>"
         )
-    ajustement = resume.get("ajustement_interruptions")
-    if ajustement:
-        introduction += f"<p id='traitement-interruptions'>{note_interruption}</p>"
-        if isinstance(ajustement, dict):
-            introduction += (
-                f"<p>Le contrôle a écarté {ajustement['pertes_focus']} essais avec perte de focus "
-                f"et {ajustement['omissions_supplementaires']} omission supplémentaire. "
-                f"Les {ajustement['essais_restants']} autres essais ont été examinés.</p>"
-            )
     contraste = resume["contrast"]
     if contraste:
         lignes.append(ligne("Six chiffres moins deux", participants, contraste, "ms"))
@@ -139,7 +131,7 @@ def construire_resultats_html(resume):
     note_qualite = (
         f"<p>Sur {qualite['trials']} essais de test, {qualite['valid_correct']} temps "
         f"corrects ont été retenus, avec {qualite['incorrect']} réponses incorrectes, "
-        f"{qualite['timeouts']} omissions et {qualite['other_exclusions']} essais écartés pour d’autres motifs.</p>"
+        f"{qualite['timeouts']} omissions écartées et {qualite['other_exclusions']} essais écartés pour d’autres motifs.</p>"
     ) if qualite else ""
     return introduction + tableau + note_qualite
 
@@ -223,13 +215,14 @@ from pathlib import Path
 resume_publie = json.loads({resume_integre})
 chemin = Path("data/analise/resume-rapport.json")
 chemin_local = next((p for p in (chemin, Path("..") / chemin) if p.is_file()), None)
-resume = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local else resume_publie
+candidat = json.loads(chemin_local.read_text(encoding="utf-8")) if chemin_local else None
+resume = candidat if candidat and candidat.get("omissions_exclues") else resume_publie
 """
     cellules = [
         cellule_markdown("objectif", f"# {titre}\n\n## Objectif\n\n{OBJECTIF}"),
         cellule_markdown("methode", "## Méthode\n\n" + "\n\n".join(METHODE) + "\n\n" + PERIMETRE),
         cellule_markdown("source", "## Données agrégées\n\n"
-                 "La cellule charge le dernier résumé local produit par l’analyse s’il est disponible. "
+                 "La cellule charge le dernier résumé local produit avec les mêmes règles d’exclusion s’il est disponible. "
                  "Le résumé inclus dans le notebook permet de reproduire les résultats affichés."),
         cellule_code("charger", chargement, 1),
         cellule_markdown("resultats", "## Résultats"),
@@ -329,7 +322,7 @@ figcaption {{ margin-top: .35rem; color: #415a51; }}
 {tableau}
 {figure}
 <p>{PERIMETRE}</p>
-<h2>Méthode</h2>
+<h2 id="methode">Méthode</h2>
 {methode}
 {complement}
 <h2>Comparaison historique</h2>
@@ -354,6 +347,24 @@ def lire_resume_publie(chemin_carnet):
             if instruction.targets[0].id == "resume_publie":
                 return json.loads(ast.literal_eval(instruction.value.args[0]))
     raise ValueError("Le résumé publié est introuvable dans le notebook.")
+
+
+def ecrire_rapport(resume, destination_carnet, destination_page, titre, lien_carnet):
+    if not resume.get("omissions_exclues"):
+        raise SystemExit("Régénérez le résumé avec les règles d’exclusion actuelles.")
+    tableau = construire_resultats_html(resume)
+    graphique = construire_courbe_png(resume)
+    conclusion = construire_conclusion_html(resume)
+    graphiques = figures.construire_figures_complementaires(resume)
+    document = json.dumps(
+        carnet(resume, tableau, graphique, conclusion, graphiques, titre),
+        indent=1, ensure_ascii=False, allow_nan=False,
+    )
+    ecrire_atomiquement(destination_carnet, (document + "\n").encode("utf-8"))
+    ecrire_atomiquement(
+        destination_page,
+        construire_page(tableau, graphique, conclusion, graphiques, titre, lien_carnet).encode("utf-8"),
+    )
 
 
 def exporter_rapport():
@@ -382,25 +393,10 @@ def exporter_rapport():
             "total": population["effectif_total"],
             "chiffres": resume["participants"],
             "symboles": population["symboles_abstraits"],
-            "traitement_interruptions": bool(resume.get("ajustement_interruptions")),
         }
         resume = lire_resume_publie(destination_carnet)
         resume["suivi_effectifs"] = suivi
-    elif resume.get("ajustement_interruptions"):
-        resume["ajustement_interruptions"] = True
-    tableau = construire_resultats_html(resume)
-    graphique = construire_courbe_png(resume)
-    conclusion = construire_conclusion_html(resume)
-    graphiques = figures.construire_figures_complementaires(resume)
-    document = json.dumps(
-        carnet(resume, tableau, graphique, conclusion, graphiques, titre),
-        indent=1, ensure_ascii=False, allow_nan=False,
-    )
-    ecrire_atomiquement(destination_carnet, (document + "\n").encode("utf-8"))
-    ecrire_atomiquement(
-        destination_page,
-        construire_page(tableau, graphique, conclusion, graphiques, titre, lien_carnet).encode("utf-8"),
-    )
+    ecrire_rapport(resume, destination_carnet, destination_page, titre, lien_carnet)
 
 
 if __name__ == "__main__":

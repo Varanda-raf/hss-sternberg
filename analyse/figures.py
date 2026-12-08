@@ -26,11 +26,11 @@ FIGURES = (
      "de réponses correctes. La seconde ligne est limitée aux personnes ayant utilisé la souris pour "
      "toutes leurs réponses correctes dont le temps est valide. La comparaison est descriptive, "
      "car les participants ont choisi leur version du test."),
-    ("exactitude", "Exactitude, erreurs et omissions",
+    ("exactitude", "Exactitude et types d’erreurs",
      "Pour les chiffres, les taux sont calculés par personne et par longueur. "
      "Les cibles manquées et les fausses alarmes sont des réponses explicites erronées, rapportées "
-     "aux essais avec cible présente et absente, respectivement. Les omissions admissibles entrent dans "
-     "le taux d’erreur et sont rapportées à l’ensemble des essais admissibles dans le panneau de droite."),
+     "aux réponses admissibles avec cible présente et absente, respectivement. "
+     "Les omissions et pertes de focus figurent dans le graphique de qualité."),
     ("contraste", "Contraste principal entre six et deux chiffres",
      "Chaque personne contribue par la différence entre ses deux temps médians. "
      "Le point représente la moyenne de ces différences et la barre son IC à 95 %. "
@@ -152,13 +152,12 @@ def tracer_exactitude(donnees):
         axe.set_xlabel("Nombre de chiffres")
     gauche.set_ylabel("Réponses correctes (%)")
     gauche.set_ylim(0, 105)
-    droite.set_ylabel("Erreurs et omissions (%)")
+    droite.set_ylabel("Réponses incorrectes (%)")
     for axe, mesure, nom, couleur, marqueur in (
         (gauche, "correctes_present", "Cible présente", VERT, "o"),
         (gauche, "correctes_absent", "Cible absente", OCRE, "s"),
         (droite, "faux_negatifs", "Cibles manquées", VERT, "o"),
         (droite, "faux_positifs", "Fausses alarmes", OCRE, "s"),
-        (droite, "omissions", "Omissions", BLEU, "^"),
     ):
         points = donnees[mesure]
         ajouter_courbe(axe, points, libelle_effectifs(nom, points), couleur, marqueur)
@@ -206,12 +205,10 @@ def tracer_qualite(groupes):
     motifs = (
         ("corrects", "Temps valides, réponses correctes", VERT),
         ("erreurs", "Réponses incorrectes", OCRE),
-        ("omissions", "Omissions", BLEU),
+        ("omissions", "Omissions exclues", BLEU),
         ("perte_focus", "Perte de focus", "#9d6385"),
         ("temps_invalide", "Temps invalide ou trop bref", "#805e17"),
     )
-    if any(groupe.get("omissions_ecartees") for groupe in groupes.values()):
-        motifs = (*motifs, ("omissions_ecartees", "Omissions écartées", "#526073"))
     groupes_affiches = [(nom, groupes[cle]) for cle, nom, _, _ in STIMULI if cle in groupes]
     style_axe(axe, "x")
     axe_tableau.set_axis_off()
