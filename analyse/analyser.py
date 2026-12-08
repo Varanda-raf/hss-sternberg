@@ -27,6 +27,7 @@ STIMULI = {"digits": "Chiffres", "symbols": "Symboles abstraits"}
 MOTIFS_EXCLUSION_TEMPS = {
     "focus_lost": "perte de focus",
     "timeout": "omission comptée comme erreur",
+    "omission_interruption": "omission écartée pour interruption présumée",
     "invalid_rt": "temps manquant ou invalide",
     "out_of_range": "temps hors de l’intervalle admis",
     "too_fast": "réponse en moins de 150 ms",
@@ -114,7 +115,7 @@ def temps_reaction(ligne):
     return "included", valeur
 
 
-def evaluer_session(chemin, phase, identites, essais_ecartes):
+def evaluer_session(chemin, phase, identites, essais_ecartes, *, sessions_omissions_ecartees=()):
     correspondance = re.fullmatch(r"sternberg-(pilot|study)-(distance|presentiel)-(digits|symbols)-([0-9a-f-]+)\.csv", chemin.name)
     if not correspondance:
         return None, "Inconnu", "nom de fichier invalide"
@@ -146,6 +147,8 @@ def evaluer_session(chemin, phase, identites, essais_ecartes):
     for ligne in essais:
         longueur = int(ligne["set_size"])
         statut, temps_ms = temps_reaction(ligne)
+        if statut == "timeout" and identifiant_session in sessions_omissions_ecartees:
+            statut = "omission_interruption"
         exacte = ligne["correct"] == "true"
         if statut in MOTIFS_EXCLUSION_TEMPS:
             essais_ecartes[(mode, MOTIFS_EXCLUSION_TEMPS[statut])] += 1
@@ -173,14 +176,19 @@ def evaluer_session(chemin, phase, identites, essais_ecartes):
     return Session(courriel, (reception, identifiant_session), phase, mode, stimulus, temps, taux, essais_traites), mode, None
 
 
-def selectionner_sessions(donnees, identifiant_pilote, *, integrer_pilote=False):
+def selectionner_sessions(
+    donnees, identifiant_pilote, *, integrer_pilote=False, sessions_omissions_ecartees=(),
+):
     identites = lire_identites(donnees / "identificacao" / "participantes.tsv")
     sessions_ecartees = Counter()
     essais_ecartes = Counter()
     sessions_admissibles = []
     fichiers = sorted((donnees / "coleta").glob("sternberg-*.csv"))
     for chemin in fichiers:
-        session, mode, motif = evaluer_session(chemin, "study", identites, essais_ecartes)
+        session, mode, motif = evaluer_session(
+            chemin, "study", identites, essais_ecartes,
+            sessions_omissions_ecartees=sessions_omissions_ecartees,
+        )
         if session:
             sessions_admissibles.append(session)
         else:
@@ -198,7 +206,10 @@ def selectionner_sessions(donnees, identifiant_pilote, *, integrer_pilote=False)
         fichiers_pilotes = list((donnees / "piloto").glob(f"sternberg-pilot-*-{identifiant_pilote}.csv"))
         if len(fichiers_pilotes) == 1:
             essais_pilotes_ecartes = Counter()
-            pilote, _, motif = evaluer_session(fichiers_pilotes[0], "pilot", identites, essais_pilotes_ecartes)
+            pilote, _, motif = evaluer_session(
+                fichiers_pilotes[0], "pilot", identites, essais_pilotes_ecartes,
+                sessions_omissions_ecartees=sessions_omissions_ecartees,
+            )
             if not pilote:
                 note_pilote = f"Session pilote écartée pour le motif suivant. {motif.capitalize()}."
             elif pilote.courriel in principales:
@@ -497,6 +508,7 @@ def resumer_qualite(retenues):
             "corrects": statuts["included"],
             "erreurs": statuts["incorrect"],
             "omissions": statuts["timeout"],
+            "omissions_ecartees": statuts["omission_interruption"],
             "perte_focus": statuts["focus_lost"],
             "temps_invalide": sum(statuts[motif] for motif in ("invalid_rt", "out_of_range", "too_fast")),
         }
@@ -535,6 +547,18 @@ def resume_rapport(fichiers, retenues, chiffres, modeles, sans_un_chiffre, exclu
         "slopes": None,
         "curve": [],
     }
+    sessions_ajustees = [
+        session for session in retenues if any(essai.statut == "omission_interruption" for essai in session.essais)
+    ]
+    if sessions_ajustees:
+        statuts = Counter(essai.statut for session in sessions_ajustees for essai in session.essais)
+        exclusions_interruption = statuts["focus_lost"] + statuts["omission_interruption"]
+        resume["ajustement_interruptions"] = {
+            "sessions": len(sessions_ajustees),
+            "pertes_focus": statuts["focus_lost"],
+            "omissions_supplementaires": statuts["omission_interruption"],
+            "essais_restants": sum(statuts.values()) - exclusions_interruption,
+        }
     resume["figures_complementaires"] = resumer_figures(
         retenues, chiffres, modeles, sans_un_chiffre, resume["contrast"],
     )
@@ -566,9 +590,12 @@ def resume_rapport(fichiers, retenues, chiffres, modeles, sans_un_chiffre, exclu
     return resume
 
 
-def actualiser_analyse(donnees, identifiant_pilote, *, integrer_pilote=False):
+def actualiser_analyse(
+    donnees, identifiant_pilote, *, integrer_pilote=False, sessions_omissions_ecartees=(),
+):
     fichiers, retenues, chiffres, pilote_sensibilite, note_pilote, exclusions, essais = selectionner_sessions(
         donnees, identifiant_pilote, integrer_pilote=integrer_pilote,
+        sessions_omissions_ecartees=sessions_omissions_ecartees,
     )
     chiffres_collecte_reguliere = [session for session in chiffres if session.phase == "study"]
     pilotes_integres = len(chiffres) - len(chiffres_collecte_reguliere)
@@ -728,4 +755,5 @@ if __name__ == "__main__":
         options.dossier_donnees,
         identifiant_pilote_integre or parametres.get("pilot_session"),
         integrer_pilote=bool(identifiant_pilote_integre),
+        sessions_omissions_ecartees=frozenset(parametres.get("sessions_omissions_ecartees", [])),
     )

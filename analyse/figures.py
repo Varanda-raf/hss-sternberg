@@ -29,8 +29,8 @@ FIGURES = (
     ("exactitude", "Exactitude, erreurs et omissions",
      "Pour les chiffres, les taux sont calculés par personne et par longueur. "
      "Les cibles manquées et les fausses alarmes sont des réponses explicites erronées, rapportées "
-     "aux essais avec cible présente et absente, respectivement. Les omissions sont comptées parmi "
-     "les erreurs pour l’exactitude et rapportées à l’ensemble des essais admissibles dans le panneau de droite."),
+     "aux essais avec cible présente et absente, respectivement. Les omissions admissibles entrent dans "
+     "le taux d’erreur et sont rapportées à l’ensemble des essais admissibles dans le panneau de droite."),
     ("contraste", "Contraste principal entre six et deux chiffres",
      "Chaque personne contribue par la différence entre ses deux temps médians. "
      "Le point représente la moyenne de ces différences et la barre son IC à 95 %. "
@@ -210,6 +210,8 @@ def tracer_qualite(groupes):
         ("perte_focus", "Perte de focus", "#9d6385"),
         ("temps_invalide", "Temps invalide ou trop bref", "#805e17"),
     )
+    if any(groupe.get("omissions_ecartees") for groupe in groupes.values()):
+        motifs = (*motifs, ("omissions_ecartees", "Omissions écartées", "#526073"))
     groupes_affiches = [(nom, groupes[cle]) for cle, nom, _, _ in STIMULI if cle in groupes]
     style_axe(axe, "x")
     axe_tableau.set_axis_off()
@@ -222,13 +224,13 @@ def tracer_qualite(groupes):
     for indice, (_, groupe) in enumerate(groupes_affiches):
         debut = 0
         for cle, _, couleur in motifs:
-            largeur = 100 * groupe[cle] / groupe["total"]
+            largeur = 100 * groupe.get(cle, 0) / groupe["total"]
             axe.barh(indice, largeur, left=debut, height=0.56, color=couleur)
             debut += largeur
     if groupes_affiches:
         largeurs_colonnes = [0.52, 0.19, 0.29] if len(groupes_affiches) == 2 else [0.68, 0.32]
         tableau = axe_tableau.table(
-            cellText=[[libelle, *[groupe[cle] for _, groupe in groupes_affiches]] for cle, libelle, _ in motifs],
+            cellText=[[libelle, *[groupe.get(cle, 0) for _, groupe in groupes_affiches]] for cle, libelle, _ in motifs],
             colLabels=["Statut", *[nom for nom, _ in groupes_affiches]],
             colWidths=largeurs_colonnes,
             loc="center", cellLoc="left", colLoc="left", bbox=(0, 0, 1, 1),

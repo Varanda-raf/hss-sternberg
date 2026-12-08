@@ -78,14 +78,21 @@ def construire_resultats_html(resume):
         f"{resume['study_sessions']} sessions reçues dans la collecte régulière et "
         f"{resume['excluded_sessions']} écartées, tous stimuli confondus.</p>"
     )
+    note_interruption = (
+        "Dans l’analyse actualisée, les essais avec perte de focus ou omission d’une session signalée "
+        "pour interruption présumée sont écartés. Les autres essais de cette session sont analysés "
+        "selon les critères habituels. Les omissions des autres sessions entrent dans le taux d’erreur."
+    )
     suivi = resume.get("suivi_effectifs")
     if suivi:
+        note_suivi = f"<p id='mise-a-jour-interruption'>{note_interruption}</p>" if suivi.get("traitement_interruptions") else ""
         date_suivi = date.fromisoformat(suivi["date"]).strftime("%d/%m/%Y")
         introduction = (
             f"<p id='suivi-collecte'><strong>Effectifs au {escape(date_suivi)}</strong>. "
             f"{suivi['total']} personnes admissibles, dont <strong>{suivi['chiffres']} avec des chiffres</strong> "
             f"et {suivi['symboles']} avec des symboles abstraits.</p>"
             "<p>Les estimations et graphiques ci-dessous décrivent la cohorte de la dernière analyse publiée.</p>"
+            + note_suivi
             + introduction
         )
     population = resume.get("population")
@@ -99,6 +106,15 @@ def construire_resultats_html(resume):
             "<p>L’analyse principale inclut une session pilote sur les chiffres, "
             "admissible selon les mêmes critères et intégrée avec l’accord de la participante.</p>"
         )
+    ajustement = resume.get("ajustement_interruptions")
+    if ajustement:
+        introduction += f"<p id='traitement-interruptions'>{note_interruption}</p>"
+        if isinstance(ajustement, dict):
+            introduction += (
+                f"<p>Le contrôle a écarté {ajustement['pertes_focus']} essais avec perte de focus "
+                f"et {ajustement['omissions_supplementaires']} omission supplémentaire. "
+                f"Les {ajustement['essais_restants']} autres essais ont été examinés.</p>"
+            )
     contraste = resume["contrast"]
     if contraste:
         lignes.append(ligne("Six chiffres moins deux", participants, contraste, "ms"))
@@ -366,9 +382,12 @@ def exporter_rapport():
             "total": population["effectif_total"],
             "chiffres": resume["participants"],
             "symboles": population["symboles_abstraits"],
+            "traitement_interruptions": bool(resume.get("ajustement_interruptions")),
         }
         resume = lire_resume_publie(destination_carnet)
         resume["suivi_effectifs"] = suivi
+    elif resume.get("ajustement_interruptions"):
+        resume["ajustement_interruptions"] = True
     tableau = construire_resultats_html(resume)
     graphique = construire_courbe_png(resume)
     conclusion = construire_conclusion_html(resume)

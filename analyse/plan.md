@@ -16,6 +16,10 @@ Pour rapprocher le résultat de celui de Sternberg, tracer aussi le temps de ré
 3. Pour le contraste **6 − 2**, exiger au moins **trois réponses correctes et valides** à chacune de ces deux longueurs. Rapporter le nombre de personnes et d’essais exclus, par motif et par modalité.
 4. Quand un e-mail normalisé correspond à plusieurs sessions admissibles, conserver la première session `study` selon `recebido_em_utc` dans le registre privé. En cas d’égalité, utiliser `session_id` dans l’ordre lexicographique. Une participation pilote laisse la personne admissible à l’étude principale. En cas de retour manuel, rapprocher le `session_id` du participant dans le registre privé avant de compter la session.
 
+## Traitement d’une interruption présumée
+
+Le 8 décembre 2026, le contrôle de la durée a signalé une session avec des pertes de focus et des omissions. Pour cette session, écarter des analyses de vitesse et d’exactitude les essais avec perte de focus ou omission. Évaluer les autres essais selon les critères d’inclusion. Ce choix a été fait après la collecte. Le fichier privé `data/.analysis-local.json` identifie la session dans `sessions_omissions_ecartees`. Les omissions des autres sessions entrent dans le taux d’erreur.
+
 ## Analyse de sensibilité ajoutée le 1er décembre 2026
 
 Calculer en parallèle le contraste chiffres **6 − 2** en ajoutant la session pilote désignée, si elle respecte les mêmes critères techniques et correspond à une personne distincte des participants retenus dans les données `study`. Conserver son étiquette `pilot` dans le CSV original. Présenter l’effectif et le résultat des deux analyses. L’objectif de dix personnes s’applique à l’analyse principale.
